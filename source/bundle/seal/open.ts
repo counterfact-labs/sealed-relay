@@ -6,17 +6,12 @@ import type { KeyService } from "./key-service";
 import { sameNames, verifyBundleMetadata } from "./metadata";
 import type { InstructionRegistry } from "./serialise";
 import { verifyCompatibleRelease } from "./signature";
+import { freezeData } from "./freeze";
 
 const authenticated = new WeakSet<object>();
 export function isOpenedBundle(registry: object): boolean { return authenticated.has(registry); }
 
-function freezeData<T>(data: T): T {
-  if (data && typeof data === "object") {
-    for (const child of Object.values(data)) freezeData(child);
-    Object.freeze(data);
-  }
-  return data;
-}
+export { openEngine } from "./open-engine";
 
 export async function openBundle(value: unknown, options: {
   relayVersion: string;

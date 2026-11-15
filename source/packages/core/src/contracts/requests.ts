@@ -3,93 +3,93 @@ export type { ExecutionOptions, RequestBuilder } from "../llm/execution";
 export type { InstructionData, InstructionText } from "../requests/instruction-text";
 export type { TemplateInputs, TemplateValue } from "../llm/render";
 
-import { z } from "zod";
+import type { CheckInput } from "../analysis/check/types";
 import type { InstructionData } from "../requests/instruction-text";
-import type { ModelExecutor as RuntimeExecutor } from "../llm/execution";
-import type { CoreSettings } from "../settings";
+import { definitionPartsEnabled, nameGroundingEnabled, toolBehaviorEnabled, fixRuleReuseEnabled, sourceNotesValidEnabled, type CoreSettings } from "../settings";
+import { notActiveEnabled } from "../analysis/finding-activity-switch";
 import { findingsFormat, findingsFormatVariants } from "../analysis/fix-outcome-format";
+import { sourceNotesWireSchema, sourceNotesLegacyWireSchema } from "../requests/answer-schemas";
 import { promptCachePolicy } from "../llm/cache-policy";
 import type { ModelRequest as RuntimeRequest } from "../llm/execution";
 
-// Only analysis choices belong in a saved run or model envelope. Connection data has a different owner.
-export const ANALYSIS_SETTING_NAMES = Object.freeze([
-  "CF_MULTI_PASS", "CF_SPLIT_CHECK", "CF_FINDING_CHECK", "CF_SOURCE_NOTES", "CF_PARALLEL_PASSES", "CF_PASS_CONCURRENCY",
-  "CF_PARALLEL_SCOPE_CHECK", "CF_FINDING_QUALITY", "CF_FINDING_FULL_CONTEXT", "CF_FINDING_PRECISION_RULES", "CF_PROMPT_AGREE",
-  "CF_FINDING_SECOND_OPINION", "CF_FINDING_RANKING", "CF_FINDING_SEMANTIC_MATCHING", "CF_FINDING_CODE_INPUTS",
-  "CF_FINDING_RECALL", "CF_FINDING_RECALL_VARIANT", "CF_FINDING_SECOND_OPINION_MODEL", "CF_FINDING_SECOND_OPINION_PROVIDER",
-  "CF_FIX_EXPECTED_OUTCOME", "CF_UNTRUSTED_CONTENT_CHECK", "CF_FINDING_BETTER_AS_CODE", "CF_CODE_AGENTS", "CF_CODE_AGENTS_MODEL",
-  "CF_FINDING_DEDUPE", "CF_ANALYSIS_IMPORTED_AGENTS", "CF_RECALL_SIGNALS", "CF_READING_NOTE_AGENT_ONLY", "CF_SPLIT_HELPER_TOOLS",
-  "CF_CODE_PROMPT_LOADERS", "CF_CODE_PROMPT_FUNCTIONS", "CF_READING_PRIORITY", "CF_LOCAL_SYMLINK_GUARD", "CF_IMPORT_EXAMPLE_FILTER", "CF_IMPORT_OUTSIDE_LOADERS", "CF_SECRET_SCAN", "CF_RESPECT_GITIGNORE",
-  "CF_IMPORT_COVERAGE", "CF_IMPORT_MANIFEST", "CF_IMPORT_SCOPED_SCAN", "CF_IMPORT_INCLUDE_EXAMPLES", "CF_IMPORT_WEAK_CODE_FALLBACK",
-  "CF_FINDING_HEADLINES", "CF_CODE_IMPORT_V2", "CF_IMPORT_LAYOUTS", "CF_DISCOVERY_SKILLS", "CF_IMPORT_CALLS", "CF_PROMPT_CACHE", "CF_MODEL_READER", "CF_LEGACY_TOOL_LISTS",
-] as const);
+import { filterAnalysisSettings } from "./relay-analysis";
+export { ANALYSIS_SETTING_NAMES, filterAnalysisSettings } from "./relay-analysis";
+import { executionRequest, type ExecutionRequest } from "./execution-request";
+export { executionInputs, modelName, requestLimits, executionRequest } from "./execution-request";
+export type { ExecutionRequest, ModelExecutor } from "./execution-request";
 
-// Discovery runs locally; its saved choices must not change the deployed relay contract.
-const requestSettingNames = ANALYSIS_SETTING_NAMES.filter(name => name !== "CF_IMPORT_OUTSIDE_LOADERS" && name !== "CF_SECRET_SCAN" && name !== "CF_RESPECT_GITIGNORE" &&
-  name !== "CF_IMPORT_COVERAGE" && name !== "CF_IMPORT_MANIFEST" && name !== "CF_IMPORT_SCOPED_SCAN" && name !== "CF_IMPORT_INCLUDE_EXAMPLES" &&
-  name !== "CF_IMPORT_WEAK_CODE_FALLBACK");
-
-export function filterAnalysisSettings(env: CoreSettings, scope: "request" | "saved" = "request"): CoreSettings {
-  const names = scope === "saved" ? ANALYSIS_SETTING_NAMES : requestSettingNames;
-  return Object.freeze(Object.fromEntries(names.filter(name => Object.hasOwn(env, name)).map(name => [name, env[name]])));
-}
-
-const analysisSettings = z.partialRecord(z.enum(requestSettingNames), z.string());
-const jsonValue: z.ZodType<unknown> = z.lazy(() => z.union([
-  z.string(), z.number(), z.boolean(), z.null(), z.array(jsonValue), z.record(z.string(), jsonValue),
-]));
-export const executionInputs = z.object({
-  data: z.record(z.string(), jsonValue), settings: analysisSettings,
-  maxInputBytes: z.number().int().positive().optional(),
-}).strict();
-// These are wire bounds, not model eligibility or pricing policy. The server still authorizes each attempt.
-export const modelName = z.string().min(1).max(128).regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]*$/);
-export const requestLimits = z.object({
-  maxTokens: z.number().int().positive().optional(), effort: z.enum(["low", "medium", "high", "max"]).optional(),
-  thinking: z.literal("disabled").optional(), promptCache: z.boolean().optional(),
-}).strict();
-export const executionRequest = z.object({
-  template: z.string().min(1), inputs: executionInputs, answerFormat: z.string().min(1), model: modelName,
-  limits: requestLimits.optional(),
-}).strict();
-export type ExecutionRequest = z.infer<typeof executionRequest>;
-export type ModelExecutor = RuntimeExecutor<ExecutionRequest>;
 export type InstructionLoader = () => Promise<InstructionData>;
 
 export function analysisExecutionRequest(request: RuntimeRequest, settings: CoreSettings = {}, maxInputBytes?: number): ExecutionRequest {
-  const inputs = { data: request.inputs, settings: filterAnalysisSettings(settings), ...(maxInputBytes === undefined ? {} : { maxInputBytes }) };
+  // Check formats stay compatible; carry the saved wording choice as plain stage data.
+  const data = { ...request.inputs };
+  const answerFormat = Object.hasOwn(policy, request.template) ? selectAnswerFormat(request.template, request.answerFormat, settings) : request.answerFormat;
+  if (notActiveEnabled(settings) && isFindingVerdictFormat(request.answerFormat)) data.findingActivityEnabled = true;
+  // New wording choices use stage data so the deployed settings vocabulary stays valid.
+  delete data.findingToolRecallEnabled;
+  if (toolBehaviorEnabled(settings)) data.findingToolRecallEnabled = true;
+  delete data.definitionPartsEnabled;
+  delete data.nameGroundingEnabled;
+  if (request.template.startsWith("derive-findings") && request.inputs.pass && definitionPartsEnabled(settings)) data.definitionPartsEnabled = true;
+  if ((request.template.startsWith("check-findings") || request.template === "second-opinion")
+    && (request.inputs.checkInput as CheckInput | undefined)?.skippedFiles !== undefined && nameGroundingEnabled(settings)) data.nameGroundingEnabled = true;
+  const inputs = { data, settings: filterAnalysisSettings(settings), ...(maxInputBytes === undefined ? {} : { maxInputBytes }) };
   // Optional undefined fields disappear on both execution paths, just as they do on the wire.
-  return executionRequest.parse({ ...request, answerFormat: Object.hasOwn(policy, request.template)
-    ? selectAnswerFormat(request.template, request.answerFormat, settings) : request.answerFormat,
+  return executionRequest.parse({ ...request, answerFormat,
     limits: { ...request.limits, promptCache: promptCachePolicy(settings, { template: request.template }, request.model).enabled },
     inputs: JSON.parse(JSON.stringify(inputs)) });
 }
 
-export type RequestPolicy = Readonly<Record<string, Readonly<{ role: "required" | "optional"; answerFormats: readonly string[] }>>>;
+export type RequestPolicy = Readonly<Record<string, Readonly<{ role: "required" | "optional"; answerFormats: readonly string[]; answerValidation?: "stage" }>>>;
 const rule = (role: "required" | "optional", ...answerFormats: string[]) => Object.freeze({ role, answerFormats: Object.freeze(answerFormats) });
 const findings = findingsFormatVariants().map(variant => variant.name);
 const policy: RequestPolicy = Object.freeze({
+  "cost-curve": rule("required", "costCurve"),
   "derive-findings": rule("required", ...findings), "derive-findings-legacy": rule("required", ...findings),
   "derive-findings-no-outcome": rule("required", ...findings), "derive-findings-legacy-no-outcome": rule("required", ...findings),
+  "parts-cross-check": rule("required", ...findings),
   "benchmark-judge": rule("required", "judge"), "judge-code-prompt": rule("optional", "codeJudge"),
+  "benchmark-fix-rule-reuse": rule("required", "fixRuleReuseJudge"),
   "derive-structure": rule("optional", "structures"), "structure-recheck": rule("optional", "recheck"),
   "derive-shape": rule("optional", "shape"), "scope-items": rule("optional", "structureScope"),
-  "scope-findings": rule("optional", "scope"), "check-findings": rule("optional", "check"),
-  "check-findings-precision-v1": rule("optional", "check"),
-  "second-opinion": rule("optional", "opinion"), "explain-sources": rule("optional", "sourceNotes"),
-  "finding-headlines": rule("optional", "findingHeadlines"),
+  "scope-findings": rule("optional", "scope"), "check-findings": rule("optional", "check", "checkFixReuse"),
+  "check-findings-precision-v1": rule("optional", "check", "checkFixReuse"),
+  "second-opinion": rule("optional", "opinion"), "explain-sources": rule("optional", "sourceNotes", "sourceNotesValid"),
+  "finding-headlines": Object.freeze({ ...rule("optional", "findingHeadlines"), answerValidation: "stage" as const }),
+  "check-fix": rule("optional", "checkFix"),
 });
 export function requestPolicy(): RequestPolicy { return policy; }
 
 export function selectAnalysisTemplate(kind: "derive" | "check", settings: CoreSettings, configured?: string): string {
   const base = configured ?? (kind === "derive" ? "derive-findings" : "check-findings");
-  const valid = Object.keys(policy).filter(template => policy[template].answerFormats.includes(kind === "derive" ? "findings" : "check"));
+  const valid = Object.keys(policy).filter(template => policy[template].answerFormats.includes(kind === "derive" ? "findings" : "check")
+    && (kind !== "derive" || template.startsWith("derive-findings")));
   if (!valid.includes(base)) throw new Error("Unknown analysis template");
   return kind === "derive" && !findingsFormat(settings).switches.expectedOutcome && !base.endsWith("-no-outcome") ? `${base}-no-outcome` : base;
 }
 
+export function findingCheckFormat(settings: CoreSettings): "check" | "checkFixReuse" {
+  return fixRuleReuseEnabled(settings) ? "checkFixReuse" : "check";
+}
+
+export function isFindingVerdictFormat(format: string): boolean {
+  return format === "check" || format === "checkFixReuse" || format === "opinion";
+}
+
+export function sourceNotesFormat(settings: CoreSettings) {
+  return sourceNotesValidEnabled(settings)
+    ? { name: "sourceNotesValid" as const, schema: sourceNotesWireSchema }
+    : { name: "sourceNotes" as const, schema: sourceNotesLegacyWireSchema };
+}
+
+/** A locally rejected success needs a fresh paid relay attempt, with the same recording identity. */
+export function allowsLocalAnswerRetry(request: Pick<RuntimeRequest, "template" | "answerFormat">, retry = 1): boolean {
+  return request.template === "explain-sources" && request.answerFormat === "sourceNotesValid" && retry === 1;
+}
+
 export function selectAnswerFormat(template: string, format: string, settings: CoreSettings): string {
-  const selected = format === "findings" ? findingsFormat(settings).name : format;
+  const selected = format === "findings" ? findingsFormat(settings).name : format === "check" ? findingCheckFormat(settings)
+    : format === "sourceNotes" ? sourceNotesFormat(settings).name : format;
   if (!Object.hasOwn(policy, template) || !policy[template].answerFormats.includes(selected)) throw new Error("Unsupported template answer format");
   return selected;
 }

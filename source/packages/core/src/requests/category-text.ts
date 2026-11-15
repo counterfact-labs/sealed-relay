@@ -1,11 +1,16 @@
 import { producedCategories, type FindingCategory } from "../analysis/categories";
-import { promptAgreementEnabled, type JobSettings } from "../settings";
+import { promptAgreementEnabled, toolBehaviorEnabled, type JobSettings } from "../settings";
 import type { InstructionText } from "./instruction-text";
+
+/** Own the optional wording and its spacing for both requests and saved versions. */
+export function toolBehaviorText(text: InstructionText, settings: JobSettings): string {
+  return toolBehaviorEnabled(settings) ? `\n\n${text.bundleText("analysis-tool-behavior")}` : "";
+}
 
 export function createCategoryText(text: InstructionText) {
   const { bundleText } = text;
 
-  const DEFS: Record<Exclude<FindingCategory, "structure" | "prompt_quality">, { def: string; evidence: string }> = {
+  const DEFS: Record<Exclude<FindingCategory, "structure" | "prompt_quality" | "token_waste">, { def: string; evidence: string }> = {
     contradiction: { def: bundleText("analysis-categories-1"), evidence: bundleText("analysis-categories-2") },
     ambiguity: { def: bundleText("analysis-categories-3"), evidence: bundleText("analysis-categories-4") },
     bypassable_requirement: { def: bundleText("analysis-categories-5"), evidence: bundleText("analysis-categories-6") },
@@ -33,7 +38,7 @@ export function createCategoryText(text: InstructionText) {
     return producedCategories(settings).map(category => {
       const rule = RULES[category]?.[stage];
       return rule ? `\n\n${bundleText(rule, { promptAgreement: promptAgreementEnabled(settings) })}` : "";
-    }).join("");
+    }).join("") + toolBehaviorText(text, settings);
   }
   function impactBlock(): string {
     return [

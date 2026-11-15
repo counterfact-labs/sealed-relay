@@ -1,6 +1,6 @@
 import { createHash, verify, type KeyObject } from "node:crypto";
 import { z } from "zod";
-import { MAX_ATTESTATION_BYTES, attestationClaims, type AttestationClaims } from "../contract/messages.ts";
+import { MAX_ATTESTATION_BYTES, attestationClaims, type AttestationClaims } from "../contract/attestation.ts";
 import { decodeBase64url } from "../transport/base64url.ts";
 
 export type TrustedIssuer = {

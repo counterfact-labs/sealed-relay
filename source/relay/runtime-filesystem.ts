@@ -1,5 +1,6 @@
 import fs from "node:fs/promises";
 import { posix } from "node:path";
+import { runtimeIdentities } from "../contract/runtime-environment";
 
 type Mount = { path: string; readOnly: boolean; type: string };
 
@@ -37,8 +38,9 @@ function mountState(contents: string): Mount[] {
 
 // Only security fields are compared: ordinary status counters change while Node runs.
 function processRestrictions(contents: string): string {
+  const loaderIds = Array(4).fill(runtimeIdentities.loader).join(" ");
   const required = new Map<string, string>([
-    ["Uid", "65532 65532 65532 65532"], ["Gid", "65532 65532 65532 65532"], ["Groups", ""],
+    ["Uid", loaderIds], ["Gid", loaderIds], ["Groups", ""],
     ...["CapInh", "CapPrm", "CapEff", "CapBnd", "CapAmb"].map(name => [name, "0000000000000000"] as [string, string]),
     ["NoNewPrivs", "1"], ["Seccomp", "2"],
   ]);

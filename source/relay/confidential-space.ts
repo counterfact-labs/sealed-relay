@@ -1,8 +1,8 @@
 import { request as httpRequest, type ClientRequest, type IncomingMessage, type RequestOptions } from "node:http";
 import { MAX_ATTESTATION_BYTES, PRODUCTION_EVIDENCE_VERSION, evidenceBinding, productionEvidence,
-  type ProductionEvidence } from "../contract/messages.ts";
+  type ProductionEvidence } from "../contract/attestation.ts";
 import { requestBoundedResponse } from "../transport/http-response.ts";
-import { channelEvidenceBinding, type ChannelBinding, type EvidenceBinding } from "../gatekeeper/production-attestation.ts";
+import { channelEvidenceBinding, type ChannelBinding, type EvidenceBinding } from "../gatekeeper/channel-binding.ts";
 
 type LauncherRequest = (options: RequestOptions, receive: (response: IncomingMessage) => void) => ClientRequest;
 

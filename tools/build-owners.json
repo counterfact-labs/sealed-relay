@@ -5,5 +5,7 @@
   "scripts/relay/oci.ts",
   "scripts/relay/command.ts",
   "scripts/relay/native-bootstrap.ts",
-  "relay/production-config.ts"
+  "relay/production-config.ts",
+  "scripts/relay/native-assets.ts",
+  "scripts/relay/public/reproduction-record.ts"
 ]

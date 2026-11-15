@@ -2,7 +2,7 @@ import type { z } from "zod";
 import { render, type Includes, type TemplateInputs } from "./render";
 import type { Effort, StructuredCall, TextBlock } from "./types";
 
-export type RequestTemplate = { prompt: string; system?: string; route?: string; promptBlocks?: readonly TextBlock[] };
+export type RequestTemplate = { prompt: string; system?: string; route?: string; promptBlocks?: readonly TextBlock[]; renderedByteBudget?: number };
 export type AnswerFormats = Readonly<Record<string, z.ZodType>>;
 export type RequestRegistry<Formats extends AnswerFormats = AnswerFormats> = {
   templates: Readonly<Record<string, RequestTemplate>>;

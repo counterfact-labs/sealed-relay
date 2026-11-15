@@ -1,6 +1,8 @@
+import { maxRelayConcurrency } from "../contract/relay-concurrency";
+
 /** Hold connections while checking reservations, and model capacity only after the owner is verified. */
 export function createCallAdmission(limit: number) {
-  if (!Number.isInteger(limit) || limit < 1 || limit > 64) throw new Error("Invalid relay concurrency");
+  if (!Number.isInteger(limit) || limit < 1 || limit > maxRelayConcurrency) throw new Error("Invalid relay concurrency");
   const clientLimit = Math.max(1, Math.floor(limit / 2));
   const connections = new Set<string>();
   const clients = new Map<string, number>();

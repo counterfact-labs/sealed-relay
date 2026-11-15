@@ -13,6 +13,6 @@
     "isolatedModules": true,
     "allowImportingTsExtensions": true
   },
-  "include": ["core", "adapters", "cli", "bench", "bundle", "contract", "gatekeeper", "relay", "transport", "packages/core/src", "packages/core/*.ts", "scripts"],
-  "exclude": ["node_modules", ".worktrees"]
+  "include": ["core", "adapters", "cli", "bench", "bundle", "contract", "gatekeeper", "relay", "transport", "packages/core/src", "packages/core/*.ts", "scripts", "tests/integration/*.ts"],
+  "exclude": ["node_modules", ".worktrees", "**/*.test.ts"]
 }

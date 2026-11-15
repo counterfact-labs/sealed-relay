@@ -1,0 +1,239 @@
+import { FOLDER_TOO_LARGE_MESSAGE } from "@counterfact-labs/analysis-core/errors";
+import { countForm } from "@counterfact-labs/analysis-core/wording";
+import { cliApiMessages } from "./cli-api-messages.js";
+import { emailSignInMessages } from "./email-sign-in-messages.js";
+import { ANALYSIS_TOO_LARGE_MESSAGE, INVALID_SELECTION_MESSAGE } from "./scope-choice.js";
+
+export const START_FAILURE_MESSAGE = "This couldn't start. Try again.";
+
+/** Only admitted refusal paths reach this formatter; matched credential text is never supplied. */
+export function credentialPromptRefusalMessage(skippedPrompts: readonly string[]): string {
+  const paths = [...new Set(skippedPrompts)].sort();
+  const cause = countForm(paths.length, "it appears to contain a credential", "they appear to contain credentials");
+  const credential = countForm(paths.length, "credential");
+  return `Counterfact skipped ${paths.join(", ")} because ${cause}, so no agent prompt was left to analyze. Remove the ${credential} and try again.`;
+}
+
+/** Internal diagnostics stay on the original error, outside public terminal and MCP messages. */
+export function internalFailureMessage(error: unknown): string | undefined {
+  return error instanceof Error && "code" in error && error.code === "missing_captured_read_limits" ? START_FAILURE_MESSAGE : undefined;
+}
+
+export const RESERVATION_EXPIRED_MESSAGE = "This reservation expired. Start a new analysis.";
+
+export const FINISH_FAILURE_MESSAGE = "The analysis couldn't finish. Try again.";
+export const OUTPUT_PATH_MESSAGE = "Counterfact couldn't safely write results in the output folder. Check its permissions and remove any links in that folder, then try again.";
+export const LOCAL_REPORT_WRITE_MESSAGE = "The local report couldn't be written.";
+export const COMPLETION_STORAGE_MESSAGE = "Counterfact couldn't save the recovery record on this computer. Check the output folder's permissions and available disk space.";
+export const INVALID_CONSOLE_REQUEST_MESSAGE = "Counterfact couldn't read this request. Update Counterfact, then try again.";
+export const PLANNING_FAILURE_MESSAGE = "Counterfact couldn't prepare the skipped files for analysis. Try again.";
+
+export function repeatAnalysisMessage(retryAt: number, url?: string, charged = false): string {
+  const time = new Date(Math.ceil(retryAt / 60_000) * 60_000).toLocaleTimeString("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit", timeZoneName: "short" });
+  if (charged && !url) return `This folder's last analysis ended without saved results. You can run it again after ${time}. ${retryChargeWarning}`;
+  return `This folder was analyzed a few minutes ago. You can run it again after ${time}.${url ? ` Earlier results: ${url}` : ""}`;
+}
+
+type RelayCharge = "charged" | "free_used" | "not_charged" | "unknown";
+const retryChargeWarning = "Running the analysis again may charge you.";
+const safeRetryMessage = "It is safe to run the analysis again.";
+const relayChargeMessages = {
+  charged: "This analysis was charged.", free_used: "This run used a free analysis.", not_charged: "Nothing was charged.",
+  unknown: "Counterfact couldn't confirm whether anything was charged.",
+} as const;
+
+/** Settlement owns retry certainty; a zero-price charge still consumed a free analysis. */
+export function relayChargeStatus(status: { settlement?: string; priceMicro?: number | null } | undefined, noReservation: boolean): RelayCharge {
+  return status?.settlement === "charged" ? status.priceMicro === 0 ? "free_used" : "charged"
+    : status?.settlement === "released" || status?.settlement === "unheld" || noReservation ? "not_charged" : "unknown";
+}
+
+export function relayClosedMessage(charge: RelayCharge): string {
+  return `The connection to Counterfact closed before the analysis finished. ${relayChargeMessages[charge]} ${charge === "not_charged" ? safeRetryMessage : retryChargeWarning}`;
+}
+
+function chargeWarning(message: string, charge: RelayCharge): string {
+  return charge === "not_charged" ? message : `${message} ${relayChargeMessages[charge]} ${retryChargeWarning}`;
+}
+
+export const REPORT_HOME_IN_REPOSITORY_MESSAGE = "Counterfact can't store reports outside this repository because it contains your home folder. Run the analysis from a copy of the repository outside your home folder.";
+export const REPORT_OUTPUT_IN_REPOSITORY_MESSAGE = "Counterfact can't save reports inside the analyzed repository. Use --output with a directory outside the repository.";
+export const relayFailureMessages: Readonly<Partial<Record<FailureReason, string>>> = {
+  relay_frame_too_large: "Part of this agent was too large to send in one request, so the analysis stopped. Nothing was charged. Try again, or choose a smaller folder.",
+  model_answer_invalid: "The model's answer couldn't be read, so the analysis stopped. Nothing was charged. Try again.",
+  relay_protocol_invalid: "Counterfact's server sent an answer this version can't read. Update Counterfact, then try again.",
+};
+
+export const analysisFailureMessages: Readonly<Partial<Record<FailureReason, string>>> = {
+  ...relayFailureMessages,
+  relay_unreachable: "Counterfact couldn't establish or keep a valid relay connection. Try the analysis again.",
+  relay_local_closed: "Counterfact closed this analysis connection on this computer before the analysis finished. Try the analysis again.",
+  console_unavailable: "Counterfact's analysis service is unavailable. Try again later.",
+  reservation: "Counterfact couldn't authorize this analysis. Start a new analysis.",
+  leak_refused: "Counterfact stopped this analysis because its response failed a safety check.",
+  cancelled: "The analysis was cancelled.",
+} as const;
+
+/** Terminal runs, MCP and unpaid planning use the same cause and settlement wording. */
+export function relayFailureMessage(reason: unknown, charge: RelayCharge, noReservation = false): string | undefined {
+  if (reason === "relay_closed") return relayClosedMessage(charge);
+  if (typeof reason !== "string" || !Object.hasOwn(analysisFailureMessages, reason)) return undefined;
+  const message = analysisFailureMessages[reason as keyof typeof analysisFailureMessages];
+  if (message === undefined) return undefined;
+  if (reason === "relay_frame_too_large" || reason === "model_answer_invalid") return noReservation || charge === "not_charged" ? message : FINISH_FAILURE_MESSAGE;
+  // Protocol guidance makes no charge claim and applies to every settlement.
+  if (reason === "relay_protocol_invalid") return message;
+  if (charge !== "not_charged") return chargeWarning(message, charge);
+  return reason === "leak_refused" || reason === "cancelled" ? `${message} ${safeRetryMessage}` : message;
+}
+
+export const NOT_ALLOWED_MESSAGE = "Your account can't run analyses. Ask Counterfact for access.";
+export const SIGN_IN_EXPIRED_MESSAGE = "Your sign-in has expired. Run counterfact-labs login, then try again.";
+export const FOLDER_BUSY_MESSAGE = "Another analysis is running on this folder. Try again when it finishes.";
+export const CHECK_CONFLICT_MESSAGE = "Saved results from an earlier run don't match this analysis. Start a new analysis.";
+export const UNSAVED_RESULTS_MESSAGE = "The analysis ended before its results were saved. Start a new analysis.";
+export const PENDING_RESULTS_MESSAGE = "Your results are kept on this computer. Run the same command on the same folder again to save them at no extra charge.";
+
+export const RESULTS_TOO_LARGE_MESSAGE = "The results were too large to save. Try again.";
+export const COMMITTED_FILES_MESSAGE = "Counterfact analyzes the committed version of the agent's files. Commit your changes, then try again.";
+const unsupportedVersion = "This version of Counterfact can't run analyses. Update it: npm install -g @counterfact-labs/cli@latest.";
+const updateCli = "Update Counterfact: run npm install -g @counterfact-labs/cli@latest.\n\n"
+  + "Claude Code plugin users: run claude plugin update counterfact@counterfact-labs, then restart Claude Code. "
+  + "/reload-plugins does not restart the running Counterfact server.";
+// The console separates over-limit costs from version or route mismatches, so each code gets its own recovery guidance.
+const localReadFailure = "Counterfact couldn't read the selected file or folder. Check that it exists and is readable, then try again.";
+
+export const localRefusals = {
+  preview_unreadable: "The saved file preview can't be read. Run the file preview again.",
+  preview_outdated: "Run the file preview again before this analysis. The saved results add an input missing from the earlier preview.",
+  max_dollars_exceeded: "This analysis costs more than the limit you set, so it didn't start. Nothing was charged.",
+  outside_project: INVALID_SELECTION_MESSAGE,
+  launch_folder_unavailable: "Counterfact couldn't read the launch folder. Check that it exists and is readable, then try again.",
+  folder_unavailable: localReadFailure,
+  local_read_failed: localReadFailure,
+  local_git_failed: "Counterfact couldn't read this folder's Git information. Check that Git works in this folder, then try again.",
+  repeat_too_soon: "This folder was analyzed a few minutes ago. Wait 10 minutes after it finished, then try again.",
+} as const;
+
+/** Both console clients use the same public messages for server refusals. */
+export const cliRefusals = {
+  folder_too_large: FOLDER_TOO_LARGE_MESSAGE,
+  low_balance: "Your balance doesn't cover this analysis. Add credit at https://app.counterfactlabs.com/account?status=low_balance#balance",
+  local_checks_paused: "Analyses are paused right now. Try again later.",
+  cli_update_required: updateCli,
+  cli_version_too_old: updateCli,
+  release_unavailable: unsupportedVersion,
+  plan_over_limit: ANALYSIS_TOO_LARGE_MESSAGE,
+  invalid_plan: unsupportedVersion,
+  invalid_body: INVALID_CONSOLE_REQUEST_MESSAGE,
+  body_too_large: "This request is too large. The limit is 2 MB.",
+  free_cap_reached: "Free analyses are paused for today. Try again tomorrow, or top up to run a paid analysis.",
+  org_spend_limit: "The workspace spending limit was reached. Ask Counterfact to raise it.",
+  not_reserved: "Start a new analysis.",
+  reservation_expired: "Start a new analysis.",
+  stale_quote: START_FAILURE_MESSAGE,
+} as const;
+
+export function refusalExitCode(code?: string): number { return code === "low_balance" ? 2 : 1; }
+
+export class CliRefusalError extends Error {
+  constructor(readonly code: keyof typeof cliRefusals | keyof typeof localRefusals, repeat?: { retryAt: number; url?: string; charged?: boolean }) {
+    super(code === "repeat_too_soon" && repeat ? repeatAnalysisMessage(repeat.retryAt, repeat.url, repeat.charged) : Object.hasOwn(localRefusals, code) ? localRefusals[code as keyof typeof localRefusals] : cliRefusals[code as keyof typeof cliRefusals]);
+  }
+}
+
+const otherReasons = {
+  unavailable: "console_unavailable",
+  invalid_configuration: "invalid_configuration",
+  invalid_request: "invalid_request",
+  unauthorized: "unauthorized",
+  not_allowed: "not_allowed",
+  not_found: "not_found",
+  rate_limited: "rate_limited",
+  reservation_closed: "reservation_closed",
+  reservation_closing: "reservation_closing",
+  delivery_incomplete: "delivery_incomplete",
+  check_conflict: "check_conflict",
+  invalid_email: "invalid_email",
+  wrong_code: "wrong_code",
+  expired: "expired",
+  too_many_attempts: "too_many_attempts",
+  email_unavailable: "email_unavailable",
+  request_failed: "request_failed",
+  bad_request: "relay_protocol_invalid",
+  reservation: "reservation",
+  leak_refused: "leak_refused",
+  cancelled: "cancelled",
+} as const;
+const messageReasons = {
+  [cliRefusals.release_unavailable]: "release_unavailable",
+  [cliApiMessages.invalid_response]: "invalid_response",
+  [emailSignInMessages.browser_sign_in_pending]: "browser_sign_in_pending",
+  [emailSignInMessages.cancelled]: "cancelled",
+} as const;
+const reasonValues = [
+  ...Object.keys(cliRefusals) as (keyof typeof cliRefusals)[],
+  ...Object.keys(localRefusals) as (keyof typeof localRefusals)[],
+  ...Object.values(otherReasons), ...Object.values(messageReasons),
+  "console_unreachable", "invalid_console_url", "relay_unreachable", "relay_closed", "relay_local_closed", "results_not_saved",
+  "results_saved_report_failed", "results_pending", "results_discarded",
+  "folder_busy", "completion_settings_mismatch",
+  "relay_frame_too_large", "model_answer_invalid", "relay_protocol_invalid",
+] as const;
+export const FAILURE_REASONS = [...new Set(reasonValues)];
+export type FailureReason = typeof reasonValues[number];
+const ownedReasons: ReadonlySet<string> = new Set(reasonValues);
+const readErrorCodes = new Set(["ENOENT", "EACCES", "EPERM", "ENOTDIR", "EISDIR", "ELOOP", "EMFILE", "ENFILE", "EIO", "ESTALE", "EBADF", "EINVAL", "ENOMEM", "EAGAIN", "EBUSY"]);
+
+/** Classify local failures without copying paths, command output or file contents into public errors. */
+export function localFailure(error: unknown, operation?: "read"): { message: string; reason: "local_read_failed" | "local_git_failed" } | undefined {
+  if (!(error instanceof Error)) return undefined;
+  if ("reason" in error && error.reason === "local_git_failed") return { message: localRefusals.local_git_failed, reason: "local_git_failed" };
+  // The reader boundary can also identify operations that failed after initial selection.
+  if (operation !== "read" && (!("localOperation" in error) || error.localOperation !== "read")) return undefined;
+  if ("reason" in error && error.reason === "local_read_failed") return { message: localRefusals.local_read_failed, reason: "local_read_failed" };
+  const syscall = "syscall" in error ? error.syscall : undefined;
+  const code = "code" in error ? error.code : undefined;
+  if (typeof code === "string" && readErrorCodes.has(code) && typeof syscall === "string"
+    && (/^(?:read|stat|lstat|scandir|opendir|realpath|readlink|access)$/.test(syscall)
+      || syscall === "open")
+    || "code" in error && error.code === "ERR_ACCESS_DENIED" && "permission" in error && error.permission === "FileSystemRead") {
+    return { message: localRefusals.local_read_failed, reason: "local_read_failed" };
+  }
+  return undefined;
+}
+
+/** Planning and paid analyses translate the same fixed causes; reader diagnostics never escape. */
+export function analysisFailureDetails(error: unknown, charge: RelayCharge, context: { cancelled?: boolean; reason?: unknown; noReservation?: boolean } = {}): { message: string; reason: FailureReason } | undefined {
+  if (!(error instanceof Error) || error instanceof CliRefusalError) return undefined;
+  const reason = failureReason(error);
+  const interrupted = context.cancelled && (error === context.reason || reason === "relay_unreachable" || reason === "relay_closed" || reason === "relay_local_closed"
+    || "localOperation" in error && error.localOperation === "read");
+  if (interrupted || error.name === "AbortError") return { message: relayFailureMessage("cancelled", charge)!, reason: "cancelled" };
+  const local = localFailure(error);
+  if (local) return { ...local, message: chargeWarning(local.message, charge) };
+  if ("localOperation" in error && error.localOperation === "read") {
+    return { message: chargeWarning(FINISH_FAILURE_MESSAGE, charge), reason: "request_failed" };
+  }
+  if (reason === "folder_busy" || reason === "reservation_expired") {
+    return { message: chargeWarning(reason === "folder_busy" ? FOLDER_BUSY_MESSAGE : RESERVATION_EXPIRED_MESSAGE, charge), reason };
+  }
+  const message = relayFailureMessage(reason, charge, context.noReservation);
+  return message ? { message, reason } : undefined;
+}
+
+/** Only fixed reasons may cross the MCP boundary; diagnostics can contain customer data. */
+export function failureReason(error: unknown): FailureReason {
+  if (!(error instanceof Error)) return "request_failed";
+  if (error instanceof CliRefusalError) return error.code;
+  const local = localFailure(error);
+  if (local) return local.reason;
+  if ("reason" in error && typeof error.reason === "string" && ownedReasons.has(error.reason)) return error.reason as FailureReason;
+  const code = "code" in error ? error.code : undefined;
+  if (typeof code === "string") {
+    if (Object.hasOwn(cliRefusals, code)) return code as keyof typeof cliRefusals;
+    if (Object.hasOwn(otherReasons, code)) return otherReasons[code as keyof typeof otherReasons];
+    return "request_failed";
+  }
+  return Object.hasOwn(messageReasons, error.message) ? messageReasons[error.message as keyof typeof messageReasons] : "request_failed";
+}

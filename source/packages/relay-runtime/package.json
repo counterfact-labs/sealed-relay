@@ -1,0 +1,9 @@
+{
+  "name": "@counterfact-labs/relay-runtime",
+  "version": "0.0.0",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@anthropic-ai/sdk": "0.128.0"
+  }
+}

@@ -6,8 +6,8 @@ type UnsignedBundle = Omit<SealedBundle, "signature">;
 export const RELEASE_SIGNING_INPUT_LIMIT = 64 * 1024;
 
 /** Billing identifies the encrypted payload; publication receipts separately identify the full JSON file. */
-export function sealedBundleHash(bundle: Pick<SealedBundle, "sealed">): string {
-  return createHash("sha256").update(Buffer.from(bundle.sealed, "base64")).digest("hex");
+export function bundleContentHash(sealed: string): string {
+  return createHash("sha256").update(Buffer.from(sealed, "base64")).digest("hex");
 }
 
 export interface ReleaseSigner {

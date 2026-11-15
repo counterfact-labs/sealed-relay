@@ -1,4 +1,17 @@
 #define _GNU_SOURCE
+#if defined(CF_D2_DIAG) || defined(CF_D2_DIAG_ENTRY)
+#if !defined(CF_D2_DIAG_ENTRY) || !defined(CF_D2_TEST_ONLY) || CF_D2_TEST_ONLY != 1 || !defined(CF_D2_DIAG) || CF_D2_DIAG != 1
+#error diagnostic requires the D2 TEST entry point
+#endif
+#endif
+#if defined(CF_D2_STARTUP_ENTRY)
+#if !defined(CF_D2_TEST_ONLY) || CF_D2_TEST_ONLY != 1 || !defined(CF_ENGINE_ENABLED) || CF_ENGINE_ENABLED != 1
+#error diagnostic requires the D2 TEST entry point
+#endif
+#endif
+#if defined(CF_STARTUP_STAGE) && !defined(CF_D2_DIAG_ENTRY) && !defined(CF_D2_STARTUP_ENTRY)
+#error diagnostic requires the D2 TEST entry point
+#endif
 #include <errno.h>
 #include <fcntl.h>
 #include <grp.h>
@@ -21,9 +34,42 @@
 #include <sys/vfs.h>
 #include <unistd.h>
 #include <environment.h>
+#ifndef CF_LOADER_UID
+#error Reviewed loader identity required
+#endif
+
+// Engine confinement is enabled only by an image build that passed staging acceptance.
+#ifndef CF_ENGINE_ENABLED
+#define CF_ENGINE_ENABLED 0
+#endif
+#if CF_ENGINE_ENABLED != 0 && CF_ENGINE_ENABLED != 1
+#error Invalid engine build selection
+#endif
+#if CF_ENGINE_ENABLED
+#include "engine-spawner.h"
+#ifndef CF_ENGINE_EXTERNAL
+// The release compiler has one C input; the engine policy remains owned by its separate source file.
+#include "engine-spawner.c"
+#endif
+#endif
+
+#ifndef CF_SEALED_ENGINE_ENABLED
+#define CF_SEALED_ENGINE_ENABLED 0
+#endif
+#if CF_SEALED_ENGINE_ENABLED && (!CF_ENGINE_ENABLED || !defined(CF_ENGINE_RESOURCE_SLOTS))
+#error Sealed engine requires reviewed resource slots
+#endif
+#if CF_SEALED_ENGINE_ENABLED != 0 && CF_SEALED_ENGINE_ENABLED != 1
+#error Invalid sealed engine build selection
+#endif
 
 #if !defined(__linux__) || !defined(__x86_64__) || defined(__ILP32__)
 #error Unsupported bootstrap architecture
+#endif
+
+// TEST wrappers may observe startup boundaries; compiled-byte tests prove release hooks disappear.
+#ifndef CF_STARTUP_STAGE
+#define CF_STARTUP_STAGE(name) ((void)0)
 #endif
 
 static void refuse(void) {
@@ -67,7 +113,25 @@ static void validate_environment(char *const env[]) {
     }
 }
 
+#define NODE_ENVIRONMENT_CAPACITY (sizeof(approved_environment) / sizeof(approved_environment[0]) + sizeof(forwarded_environment) / sizeof(forwarded_environment[0]))
+
+static void node_environment(char *const inherited[], char *output[NODE_ENVIRONMENT_CAPACITY]) {
+    size_t count = 0;
+    for (size_t i = 0; approved_environment[i]; i++) output[count++] = (char *)approved_environment[i];
+    // Forward only exact settings from the shared owner; unrelated inherited values stay outside Node.
+    for (size_t i = 0; forwarded_environment[i]; i++) {
+        for (size_t j = 0; inherited[j]; j++) {
+            if (strcmp(inherited[j], forwarded_environment[i]) == 0) {
+                output[count++] = (char *)forwarded_environment[i];
+                break;
+            }
+        }
+    }
+    output[count] = NULL;
+}
+
 static void close_descriptors(void) {
+    // Inherited handles cannot retain authority across the privilege drop.
     if (syscall(SYS_close_range, 3U, ~0U, 0U) != 0) refuse();
     for (int fd = 0; fd < 3; fd++) {
         struct stat info;
@@ -135,15 +199,17 @@ static void remove_privileges(int last) {
         if (prctl(PR_CAPBSET_DROP, capability, 0, 0, 0) != 0) refuse();
     // Groups and IDs need their current capabilities. Clear ambient authority before changing IDs,
     // then zero every capability set so neither saved root IDs nor a later exec can restore privilege.
+    CF_STARTUP_STAGE("ids");
     if (prctl(PR_CAP_AMBIENT, PR_CAP_AMBIENT_CLEAR_ALL, 0, 0, 0) != 0 || setgroups(0, NULL) != 0 ||
-        setresgid(65532, 65532, 65532) != 0 || setresuid(65532, 65532, 65532) != 0) refuse();
+        setresgid(CF_LOADER_UID, CF_LOADER_UID, CF_LOADER_UID) != 0 || setresuid(CF_LOADER_UID, CF_LOADER_UID, CF_LOADER_UID) != 0) refuse();
     struct __user_cap_header_struct header = { _LINUX_CAPABILITY_VERSION_3, 0 };
     struct __user_cap_data_struct data[2] = {{0}, {0}};
+    CF_STARTUP_STAGE("capset");
     if (syscall(SYS_capset, &header, data) != 0) refuse();
     uid_t real_uid, effective_uid, saved_uid;
     gid_t real_gid, effective_gid, saved_gid;
     if (getresuid(&real_uid, &effective_uid, &saved_uid) != 0 || getresgid(&real_gid, &effective_gid, &saved_gid) != 0 ||
-        real_uid != 65532 || effective_uid != 65532 || saved_uid != 65532 || real_gid != 65532 || effective_gid != 65532 || saved_gid != 65532 ||
+        real_uid != CF_LOADER_UID || effective_uid != CF_LOADER_UID || saved_uid != CF_LOADER_UID || real_gid != CF_LOADER_UID || effective_gid != CF_LOADER_UID || saved_gid != CF_LOADER_UID ||
         getgroups(0, NULL) != 0) refuse();
     get_capabilities(data);
     for (int i = 0; i < 2; i++) if (data[i].effective || data[i].permitted || data[i].inheritable) refuse();
@@ -186,15 +252,34 @@ static void install_filter(void) {
 }
 
 int main(int argc, char **argv, char **env) {
+    CF_STARTUP_STAGE("args");
     if (argc != 1 || !argv || !argv[0] || strcmp(argv[0], "/app/lock-root") != 0 || argv[1] != NULL) refuse();
+    CF_STARTUP_STAGE("fd");
     close_descriptors();
+    CF_STARTUP_STAGE("env");
     validate_environment(env);
+    CF_STARTUP_STAGE("caps");
     int last = initial_identity();
+#if CF_ENGINE_ENABLED
+    // This one public control socket is created here, never accepted from the container's inherited streams.
+    // The spawner confirms it has already dropped privilege before the loader can start.
+    CF_STARTUP_STAGE("sp_fork");
+    if (cf_engine_start(last) != CF_ENGINE_CONTROL_FD) refuse();
+#endif
+    CF_STARTUP_STAGE("root");
     seal_root();
+    CF_STARTUP_STAGE("bset");
     remove_privileges(last);
+    CF_STARTUP_STAGE("seccomp");
     install_filter();
+#if CF_SEALED_ENGINE_ENABLED
+    char *const node_argv[] = { "/nodejs/bin/node", "--experimental-vm-modules", "--disable-warning=ExperimentalWarning", "/app/runtime.mjs", NULL };
+#else
     char *const node_argv[] = { "/nodejs/bin/node", "/app/runtime.mjs", NULL };
-    execve(node_argv[0], node_argv, (char *const *)approved_environment);
+#endif
+    char *node_env[NODE_ENVIRONMENT_CAPACITY];
+    node_environment(env, node_env);
+    execve(node_argv[0], node_argv, node_env);
     refuse();
     return 125;
 }

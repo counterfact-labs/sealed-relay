@@ -4,6 +4,14 @@ import { z } from "zod";
 import { kmsKeyName, kmsKeyVersionName } from "../transport/kms.ts";
 import { workloadPolicy, workloadPolicyBytes, type WorkloadPolicy } from "../gatekeeper/trust/policy.ts";
 import { hash } from "../gatekeeper/trust/schema.ts";
+import { enginePin, matchEngineKeyPolicy } from "../contract/engine.ts";
+import { ENGINE_CHANNEL_ADDON_PATH } from "./engine-control.ts";
+
+export type ProductionEnginePin = z.infer<typeof enginePin>;
+
+export function validateProductionEngine(value: unknown): ProductionEnginePin {
+  try { return Object.freeze(enginePin.parse(value)); } catch { throw new Error("Invalid production engine"); }
+}
 
 const federationName = z.string().min(1).refine(value => !/[^a-z0-9-]/.test(value));
 const federationIdentity = z.object({
@@ -31,6 +39,7 @@ export function validateFederationAudiences(value: unknown): { audience: string;
 export const productionStartupConfig = Object.freeze({
   port: RELAY_PORT,
   bundlePath: "/opt/counterfact/bundle/sealed.json",
+  enginePath: "/opt/counterfact/bundle/engine-sealed.json",
   modelCredentialSource: Object.freeze({ kind: "file", path: "/opt/counterfact/relay/model-credential.enc" } as const),
   providerAddress: "https://api.anthropic.com",
   billingEndpoint: "https://app.counterfactlabs.com/api/cli/relay-reservations",
@@ -47,6 +56,22 @@ export const productionImageInventory = Object.freeze({
 export const productionImageFiles = Object.freeze(Object.fromEntries(
   Object.entries(productionImageInventory).map(([name, file]) => [name, file.path]),
 ) as Record<keyof typeof productionImageInventory, string>);
+const engineImageInventory = Object.freeze({
+  "engine-sealed.json": Object.freeze({ path: productionStartupConfig.enginePath, uid: 0, gid: 0, mode: 0o444 }),
+});
+// A pinned engine requires the complete public runtime and resource-policy inventory.
+export const nativeAssetInventory = Object.freeze({
+  "engine-bootstrap.mjs": Object.freeze({ path: "/nodejs/engine-bootstrap.mjs", uid: 0, gid: 0, mode: 0o444 }),
+  "engine-channel.node": Object.freeze({ path: ENGINE_CHANNEL_ADDON_PATH, uid: 0, gid: 0, mode: 0o444 }),
+  "engine-resources.json": Object.freeze({ path: "/app/engine-resources.json", uid: 0, gid: 0, mode: 0o444 }),
+});
+export function imageInventory(engine = false): Readonly<Record<string, { path: string; uid: number; gid: number; mode: number }>> {
+  return engine ? { ...productionImageInventory, ...engineImageInventory, ...nativeAssetInventory } : productionImageInventory;
+}
+export const engineImageFile = Object.freeze({ "engine-sealed.json": engineImageInventory["engine-sealed.json"].path });
+export function imageFiles(engine = false) {
+  return Object.fromEntries(Object.entries(imageInventory(engine)).map(([name, file]) => [name, file.path]));
+}
 export const productionImagePayloadPaths = Object.freeze(Object.fromEntries(
   Object.entries(productionImageInventory).map(([name, file]) => [name, file.path.slice(1)]),
 ) as Record<keyof typeof productionImageInventory, string>);
@@ -55,6 +80,9 @@ export const version2ImagePayloadPaths = Object.freeze(Object.fromEntries(
   Object.entries(productionImagePayloadPaths).filter(([name]) => name !== "lock-root"),
 ));
 export const negativeProbeImageInventory = Object.freeze({ "runtime.mjs": productionImageInventory["runtime.mjs"] });
+export const engineImagePayloadPaths = Object.freeze(Object.fromEntries(
+  Object.entries(engineImageFile).map(([name, path]) => [name, path.slice(1)]),
+) as { [Name in keyof typeof engineImageFile]: typeof engineImageFile[Name] extends `/${infer Path}` ? Path : never });
 export const negativeProbeImagePayloadPaths = Object.freeze({ "runtime.mjs": productionImagePayloadPaths["runtime.mjs"] });
 
 const nonempty = z.string().refine(value => value.trim().length > 0);
@@ -64,12 +92,14 @@ const releaseFacts = z.object({
   signingKeySha256: hash, audience: z.string(), tokenAudience: z.string(), bundleKey: nonempty, modelKey: nonempty,
   credentialKeyVersion: nonempty, expectedModelKeyVersion: nonempty, ciphertextSha256: hash,
   workloadPolicy, workloadPolicySha256: hash, trustValuesSha256: hash,
+  // Release tooling may inspect historical facts; executable startup separately requires this pin.
+  engine: enginePin.optional(),
 }).strict();
 export type ProductionReleaseFacts = Omit<z.infer<typeof releaseFacts>, "workloadPolicy"> & { workloadPolicy: WorkloadPolicy };
 // Generated source can be unpublished or unvalidated; only release validation authenticates its policy.
 type ProductionReleaseInput = Omit<ProductionReleaseFacts, "workloadPolicy"> & { workloadPolicy: unknown };
 type StartupDestinations = {
-  bundlePath: string; modelCredentialPath: string; providerAddress: string; billingEndpoint: string; port: number;
+  bundlePath: string; enginePath: string; modelCredentialPath: string; providerAddress: string; billingEndpoint: string; port: number;
 };
 
 export function validateWorkloadKeyPair(value: { bundleKey: string; modelKey: string }) {
@@ -88,6 +118,7 @@ export function validateProductionRelease(value: unknown): ProductionReleaseFact
   if (key.asymmetricKeyType !== "ed25519" || key.export({ type: "spki", format: "pem" }).toString() !== facts.releasePublicKey ||
     createHash("sha256").update(key.export({ type: "spki", format: "der" })).digest("hex") !== facts.signingKeySha256) throw new Error("Invalid production release");
   validateWorkloadKeyPair(facts);
+  if (facts.engine) matchEngineKeyPolicy(facts.engine.keyPolicy, facts);
   // The KMS owner validates the version name; this only ties it to the reviewed model key.
   try { kmsKeyVersionName(facts.credentialKeyVersion); } catch { throw new Error("Invalid production release"); }
   if (facts.credentialKeyVersion !== facts.expectedModelKeyVersion ||
@@ -99,6 +130,7 @@ export function validateProductionRelease(value: unknown): ProductionReleaseFact
 export function withProductionStartupConfig<T extends ProductionReleaseInput>(facts: T): T & StartupDestinations {
   return {
     ...facts, bundlePath: productionStartupConfig.bundlePath,
+    enginePath: productionStartupConfig.enginePath,
     modelCredentialPath: productionStartupConfig.modelCredentialSource.path,
     providerAddress: productionStartupConfig.providerAddress, billingEndpoint: productionStartupConfig.billingEndpoint,
     port: productionStartupConfig.port,

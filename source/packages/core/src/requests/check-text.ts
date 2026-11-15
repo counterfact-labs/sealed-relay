@@ -35,11 +35,13 @@ export function createCheckText(text: InstructionText) {
   // Cache the shared files separately; changing claims must follow the breakpoint.
   function checkPromptBlocks(input: CheckInput): TextBlock[] {
     const extra = input.citedFiles === undefined ? "" : ',"citedFiles":' + JSON.stringify(input.citedFiles);
+    const omissions = input.skippedFiles === undefined ? "" : ',"skippedFiles":' + JSON.stringify(input.skippedFiles)
+      + (input.skippedFilesOmitted ? ',"skippedFilesOmitted":' + input.skippedFilesOmitted : "");
     const notes = checkDiagnosticsText(input.diagnostics, true);
-    const diagnostics = input.citedFiles === undefined ? notes : boundedDiagnostics(notes);
+    const diagnostics = input.citedFiles === undefined && input.skippedFiles === undefined ? notes : boundedDiagnostics(notes);
     const blocks = [
       { text: '{"coreFiles":' + JSON.stringify(input.coreFiles) },
-      { text: extra + ',"findings":' + JSON.stringify(input.findings) + ',"diagnostics":' + JSON.stringify(diagnostics) + '}' },
+      { text: extra + omissions + ',"findings":' + JSON.stringify(input.findings) + ',"diagnostics":' + JSON.stringify(diagnostics) + '}' },
     ];
     return applyCacheBreakpoints(blocks, promptCachePolicy({}, { template: "check-findings" }).breakpoints);
   }

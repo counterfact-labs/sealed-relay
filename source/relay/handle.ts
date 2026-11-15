@@ -1,9 +1,9 @@
+import { defaultRelayConcurrency } from "../contract/relay-concurrency";
 import { randomUUID } from "node:crypto";
 import type { z } from "zod";
 import { relayRequest, callAuthorization, callCounts, deliveryConfirmation, deliveryReceipt, reservationIdentity, RELAY_MAX_FRAME_BYTES,
   type RelayAnswer, type RelayUsage, type RelayRequest, type DeliveryConfirmation } from "../contract/messages";
 import type { RequestRegistry } from "@counterfact-labs/analysis-core/llm/build-request";
-import { buildAnalysisCall } from "@counterfact-labs/analysis-core/requests/registry";
 import { anthropicStructuredLimit } from "@counterfact-labs/analysis-core/llm/output-limit";
 import { mapLimit } from "@counterfact-labs/analysis-core/map-limit";
 import { anthropicInputBytes } from "../adapters/anthropic";
@@ -12,8 +12,10 @@ import type { Llm, StructuredCall, UsageSink as ModelUsageSink } from "@counterf
 import type { JobSettings } from "@counterfact-labs/analysis-core/settings";
 import type { Reservations, DeliveryReport, UsageReport } from "./reservations";
 import { validateBundlePolicy, validateCallPolicy } from "./call-policy";
-import { runAttempt } from "./attempt";
+import { renderModelRequest, runAttempt } from "./attempt";
 import { createCallAdmission } from "./call-admission";
+import { rawRelayClock, type ReportingClock } from "./clock.ts";
+import { clientTrackedQuota, defaultClientTrackedLimit, globalTrackedLimit, reservationTrackedLimit } from "../contract/relay-tracked-quota";
 
 export type LeakCheckResult = { ok: true; answer: unknown; redacted: boolean } | { ok: false; reason?: "schema_refusal" };
 export type LeakCheck = (answer: unknown, registry: RequestRegistry, schema: z.ZodType) => LeakCheckResult;
@@ -21,30 +23,34 @@ export type UsageSink = (usage: RelayUsage & { reservationId: string; route: str
 export type HandleOptions = {
   bundleVersion: string;
   registry: RequestRegistry;
-  createModel: (onUsage: ModelUsageSink, settings: JobSettings) => Llm;
+  createModel: (onUsage: ModelUsageSink, settings: JobSettings, onDispatch?: () => Promise<never>) => Llm;
   checkLeak: LeakCheck;
   /** Optional count observer, never an authority for delivery or customer settlement. */
   usageSink?: UsageSink;
   reservations?: Reservations;
   countInputTokens?: (call: StructuredCall<unknown>, settings: JobSettings) => Promise<number>;
   maxConcurrency?: number;
-  now?: () => number;
+  maxTrackedPerClient?: number;
+  clock?: ReportingClock;
 };
 type Prepared = { answer: RelayAnswer; attemptId?: string; deadlineMs?: number };
 type CallState = { phase: "running" | "closed" | "retryable" | "settling"; connectionId: string; owner?: string; authorization?: ReturnType<typeof callAuthorization.parse>;
-  request: Pick<RelayRequest, "callId" | "reservationId" | "reservationToken">; deliveryEligible?: boolean;
+  request: Pick<RelayRequest, "callId" | "reservationId" | "reservationToken">; deliveryEligible?: boolean; providerStarted?: boolean;
   delivery?: { report: DeliveryReport; receipt: ReturnType<typeof deliveryReceipt.parse> } };
 
 /** Scope this owner to a relay process, so duplicate identities cannot move between connections. */
 export function createRelayRuntime(options: HandleOptions) {
-  const now = options.now ?? Date.now;
-  const admission = createCallAdmission(options.maxConcurrency ?? 4);
+  const clock = options.clock ?? rawRelayClock();
+  const now = clock.now;
+  const admission = createCallAdmission(options.maxConcurrency ?? defaultRelayConcurrency);
+  const clientTrackedLimit = clientTrackedQuota.parse(options.maxTrackedPerClient ?? defaultClientTrackedLimit);
   const calls = new Map<string, CallState>();
   const attempts = new Map<string, { deadline: number; owner: string; reservationId: string }>();
   const pending = new Map<string, UsageReport | DeliveryReport>();
   const persisting = new Map<string, Promise<ReturnType<typeof deliveryReceipt.parse>>>();
   let recovery: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
+  const interruptedReservations = new Map<string, { state: CallState; providerStarted: boolean }>();
   const keyOf = (scope: { reservationId: string; callId: string }) => `${scope.reservationId}:${scope.callId}`;
   const blocked = (reservationId: string) => [...pending.values()].some(report => report.reservationId === reservationId);
   function quotaFull(owner: string | undefined, reservationId: string, replacingKey: string): boolean {
@@ -58,7 +64,8 @@ export function createRelayRuntime(options: HandleOptions) {
       if (owner !== undefined && attempt.owner === owner) clientAttempts++;
       if (attempt.reservationId === reservationId) reservationAttempts++;
     }
-    return clientCalls >= 128 || reservationCalls >= 128 || clientAttempts >= 128 || reservationAttempts >= 128;
+    return clientCalls >= clientTrackedLimit || reservationCalls >= reservationTrackedLimit ||
+      clientAttempts >= clientTrackedLimit || reservationAttempts >= reservationTrackedLimit;
   }
   function scheduleRecovery() {
     if (recovery || stopped || !pending.size) return;
@@ -98,27 +105,29 @@ export function createRelayRuntime(options: HandleOptions) {
     }
     for (const [id, attempt] of attempts) if (attempt.deadline <= now() && !unsettled.has(id)) attempts.delete(id);
   }
-  async function execute(input: unknown, connectionId: string): Promise<Prepared> {
+  async function execute(input: unknown, connectionId: string, beforeSend?: () => void, onDispatch?: (attemptId: string) => Promise<never>, signal?: AbortSignal): Promise<Prepared> {
     const rawNonce = input && typeof input === "object" && "nonce" in input ? input.nonce : "";
     const nonce = typeof rawNonce === "string" && rawNonce.length <= 256 ? rawNonce : "";
     const refuse = (code: Extract<RelayAnswer, { ok: false }>["code"]): Prepared => ({ answer: { ok: false, nonce, code } });
     let request: RelayRequest;
     try {
-      if (Buffer.byteLength(JSON.stringify(input)) > RELAY_MAX_FRAME_BYTES) return refuse("bad_request");
+      if (Buffer.byteLength(JSON.stringify(input)) > RELAY_MAX_FRAME_BYTES) return refuse("relay_frame_too_large");
       request = relayRequest.parse(input);
     } catch { return refuse("bad_request"); }
+    if (interruptedReservations.has(request.reservationId)) return refuse("call_status");
     if (request.bundleVersion !== options.bundleVersion) return refuse("bundle_version");
     if (!Object.hasOwn(options.registry.templates, request.template)) return refuse("unknown_template");
     if (!Object.hasOwn(options.registry.answerFormats, request.answerFormat)) return refuse("bad_request");
     if (!options.reservations || !options.countInputTokens) return refuse("reservation");
     let role: "required" | "optional";
     try { role = validateCallPolicy(request, options.registry); } catch { return refuse("bad_request"); }
+    if (!clock.isHealthy()) return refuse("busy");
     reclaimExpired();
     const key = keyOf(request), previous = calls.get(key);
     if (previous?.phase === "running") return refuse("call_in_progress");
     if (previous && previous.phase !== "retryable") return refuse("call_status");
     if (blocked(request.reservationId)) return refuse("reservation");
-    if (calls.size >= 4096 || attempts.size >= 4096 || quotaFull(undefined, request.reservationId, key)) return refuse("busy");
+    if (calls.size >= globalTrackedLimit || attempts.size >= globalTrackedLimit || quotaFull(undefined, request.reservationId, key)) return refuse("busy");
     const releaseConnection = admission.connection(connectionId);
     if (!releaseConnection) return refuse("busy");
     const state: CallState = { phase: "running", connectionId, request: { callId: request.callId,
@@ -127,23 +136,36 @@ export function createRelayRuntime(options: HandleOptions) {
     let releaseClient: (() => void) | undefined;
     try {
       let call: StructuredCall<unknown>;
-      try { call = buildAnalysisCall(request, options.registry); } catch { return refuse("bad_request"); }
+      try { call = renderModelRequest(request, options.registry); } catch { return refuse("bad_request"); }
       const settings = promptCacheSettings(request.limits?.promptCache !== false);
       let owner: string;
       try {
+        beforeSend?.();
         owner = reservationIdentity.parse(await options.reservations.checkReservation({ action: "check", actionId: randomUUID(), ...state.request })).clientId;
       } catch { return refuse("reservation"); }
+      if (interruptedReservations.has(request.reservationId)) return refuse("call_status");
+      if (onDispatch) {
+        if (interruptedReservations.size >= 4096) return refuse("busy");
+        if ([...calls.values()].some(other => other !== state
+          && other.request.reservationId === request.reservationId && other.providerStarted)) return refuse("call_status");
+        // Only authenticated reservations can claim the barrier, before any further awaits.
+        interruptedReservations.set(request.reservationId, { state, providerStarted: false });
+      }
       if (quotaFull(owner, request.reservationId, key)) return refuse("busy");
       releaseClient = admission.client(owner);
       if (!releaseClient) return refuse("busy");
       // Claim verified capacity synchronously before token counting or spend authorization can yield.
       state.owner = owner;
       let counts;
-      try { counts = callCounts.parse({ inputBytes: anthropicInputBytes(settings, call),
+      try {
+        beforeSend?.();
+        counts = callCounts.parse({ inputBytes: anthropicInputBytes(settings, call),
         inputTokens: await options.countInputTokens(call, settings), maxOutputTokens: anthropicStructuredLimit(call) }); }
       catch { return refuse("bad_request"); }
+      if (!clock.isHealthy()) return refuse("busy");
       let authorization;
       try {
+        beforeSend?.();
         authorization = callAuthorization.parse(await options.reservations.authorizeCall({ action: "authorize", actionId: randomUUID(),
           ...state.request, routeId: call.route, templateId: request.template, answerFormatId: request.answerFormat, model: request.model, ...counts }));
         const accepted = authorization.countLimits;
@@ -152,7 +174,7 @@ export function createRelayRuntime(options: HandleOptions) {
           attempts.has(authorization.attemptId)) throw new Error();
       } catch { return refuse("reservation"); }
       // Other clients can finish authorization while this call is waiting; recheck the global attempt ceiling.
-      if (attempts.size >= 4096 || quotaFull(owner, request.reservationId, key)) {
+      if (attempts.size >= globalTrackedLimit || quotaFull(owner, request.reservationId, key)) {
         // Authorization already reserved spend. Retain its identity until the unpaid receipt is durable.
         state.authorization = authorization;
         state.phase = "settling";
@@ -167,7 +189,14 @@ export function createRelayRuntime(options: HandleOptions) {
       state.owner = owner;
       attempts.set(authorization.attemptId, { deadline: Date.parse(authorization.deadline), owner, reservationId: request.reservationId });
       state.authorization = authorization;
-      const result = await runAttempt(request, call, authorization, settings, options, now);
+      const beforeProviderSend = () => {
+        beforeSend?.();
+        const claim = interruptedReservations.get(request.reservationId);
+        if (claim && claim.state !== state) throw new Error("capture-dispatch");
+        state.providerStarted = true;
+        if (claim) claim.providerStarted = true;
+      };
+      const result = await runAttempt(request, call, authorization, settings, options, now, clock.capture(), beforeProviderSend, onDispatch && (() => onDispatch(authorization.attemptId)), signal);
       try { await persist(result.report); } catch { return refuse("reservation"); }
       try {
         if (result.report.usage.kind === "actual") await options.usageSink?.({ reservationId: request.reservationId, route: call.route,
@@ -178,6 +207,8 @@ export function createRelayRuntime(options: HandleOptions) {
       if (result.report.usage.outcome === "retryable_failure") state.phase = "retryable";
       return { answer: result.answer, attemptId: authorization.attemptId, deadlineMs: Date.parse(authorization.deadline) };
     } finally {
+      const claim = interruptedReservations.get(request.reservationId);
+      if (claim?.state === state && !claim.providerStarted) interruptedReservations.delete(request.reservationId);
       if (!state.authorization) calls.delete(key);
       else if (state.phase === "running") state.phase = "closed";
       releaseClient?.();

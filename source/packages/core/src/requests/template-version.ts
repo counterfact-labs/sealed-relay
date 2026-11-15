@@ -1,7 +1,9 @@
 import { createHash } from "node:crypto";
 import type { InstructionText } from "./instruction-text";
 import { renderConditions } from "../llm/render";
-import { promptAgreementEnabled, type JobSettings } from "../settings";
+import { fixRuleReuseEnabled, definitionPartsEnabled, nameGroundingEnabled, promptAgreementEnabled, type JobSettings } from "../settings";
+import { notActiveEnabled } from "../analysis/finding-activity-switch";
+import { toolBehaviorText } from "./category-text";
 export type PromptVersion = Readonly<{ name: string; hash: string }>;
 
 export type PublicTemplateVersions = { includes: Readonly<Record<string, { expandedSize: number; expandedFingerprint: string }>> };
@@ -18,9 +20,12 @@ export function createTemplateVersion(source: InstructionText | PublicTemplateVe
 
   // Include shared wording, but only the branch this job saved, so the off switch preserves earlier versions.
   function promptVersion(name: string, settings: JobSettings = {}): PromptVersion {
-    return { name, hash: "templateText" in source ? createHash("sha256")
-      .update(renderConditions(source.templateText(name), { promptAgreement: promptAgreementEnabled(settings) })).digest("hex")
-      : publicVersion(name).expandedFingerprint };
+    if (!("templateText" in source)) return { name, hash: publicVersion(name).expandedFingerprint };
+    const template = renderConditions(source.templateText(name),
+      { fixRuleReuse: fixRuleReuseEnabled(settings), definitionParts: definitionPartsEnabled(settings), nameGrounding: nameGroundingEnabled(settings), promptAgreement: promptAgreementEnabled(settings), notActiveGroup: notActiveEnabled(settings) });
+    // Second opinions compose a checker system, which supplies the same category rules.
+    const toolText = /{{(?:categoryRules|checkSystem)}}/.test(template) ? toolBehaviorText(source, settings) : "";
+    return { name, hash: createHash("sha256").update(template).update(toolText).digest("hex") };
   }
 
   function assertPromptVersions(prompts: readonly PromptVersion[], settings: JobSettings = {}): void {

@@ -10,11 +10,17 @@ const registryPayload = z.object({
   templates: z.record(z.string(), z.object({
     prompt: z.string(), system: z.string().optional(), route: z.string().optional(),
     promptBlocks: z.array(z.object({ text: z.string(), cache: z.literal(true).optional() }).strict()).optional(),
+    renderedByteBudget: z.number().int().positive().optional(),
   }).strict()),
   includes: z.record(z.string(), z.string()),
   answerFormats: z.record(z.string(), z.object({ schema: z.string(), source: z.string() }).strict()),
   descriptions: z.record(z.string(), z.string()),
 }).strict();
+
+export function validateRegistryPayload(value: unknown) {
+  try { return registryPayload.parse(value); }
+  catch { throw new Error("Invalid registry payload"); }
+}
 
 function restoreFormat(saved: { schema: string; source: string }, local?: z.ZodType): z.ZodType {
   const source = z.record(z.string(), z.unknown()).parse(JSON.parse(saved.source));
@@ -36,7 +42,7 @@ function restoreFormat(saved: { schema: string; source: string }, local?: z.ZodT
 
 export function deserialiseRegistry(bytes: Uint8Array): InstructionRegistry {
   try {
-    const payload = registryPayload.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
+    const payload = validateRegistryPayload(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
     const text = createInstructionText({
       templates: payload.includes, descriptions: payload.descriptions,
     });
@@ -57,12 +63,15 @@ export function deserialiseRegistry(bytes: Uint8Array): InstructionRegistry {
   }
 }
 
+export const requestPolicySchema = z.record(z.string(), z.object({
+  role: z.enum(["required", "optional"]), answerFormats: z.array(z.string().min(1)).min(1),
+  answerValidation: z.literal("stage").optional(),
+}).strict());
+
 const sealedRegistryPayload = z.object({
   registry: registryPayload,
   fingerprintKey: z.string(),
-  policy: z.record(z.string(), z.object({
-    role: z.enum(["required", "optional"]), answerFormats: z.array(z.string().min(1)).min(1),
-  }).strict()),
+  policy: requestPolicySchema,
 }).strict();
 
 export function deserialiseSealedRegistry(bytes: Uint8Array): {

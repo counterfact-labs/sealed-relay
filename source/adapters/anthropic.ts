@@ -7,6 +7,7 @@ import { anthropicStructuredLimit, supportsReasoningControls } from "@counterfac
 import { requestCachesInput, structuredPromptOf } from "./prompt-cache";
 import { StructuredOutputError } from "@counterfact-labs/analysis-core/llm/structured-output-error";
 import type { Llm, StructuredCall, UsageSink } from "@counterfact-labs/analysis-core/llm/types";
+import { THINKING_MODES } from "@counterfact-labs/analysis-core/llm/types";
 
 export function anthropicLlm(settings: JobSettings,
   opts: { apiKey?: string; client?: Anthropic; onUsage?: UsageSink; sourceRetries?: true } = {},
@@ -27,6 +28,11 @@ function canceled(): JobError {
   return new JobError("canceled", "The model call was canceled.");
 }
 
+export class ProviderRequestRefused extends Error {
+  override name = "ProviderRequestRefused";
+  constructor() { super("Invalid model request"); }
+}
+
 export class ProviderCallError extends JobError {
   constructor(code: string, message: string, retryable: boolean, readonly payment: "unpaid" | "unknown") {
     super(code, message, { retryable });
@@ -40,6 +46,10 @@ function providerFailure(error: unknown, signal?: AbortSignal): JobError {
     return new ProviderCallError("rate_limited", "The model provider is busy. Wait a minute and try again.", true, "unpaid");
   }
   if (error instanceof Anthropic.APIConnectionError) {
+    // The guard rejects before network access, so no provider work can have been paid.
+    if (error.cause instanceof ProviderRequestRefused) {
+      return new ProviderCallError("llm", "Invalid model request", false, "unpaid");
+    }
     return new ProviderCallError("llm", "The model could not be reached. Try again.", true, "unknown");
   }
   const directive = error instanceof Anthropic.APIError ? error.headers?.get("x-should-retry") : undefined;
@@ -74,16 +84,22 @@ function providerRequest<T>(settings: JobSettings, call: StructuredCall<T>) {
   const streamed = supportsReasoningControls(call.model);
   const params = {
     model: call.model, max_tokens: anthropicStructuredLimit(call),
-    ...(streamed ? { thinking: { type: call.thinking ?? "adaptive" } as const } : {}),
+    ...(streamed ? { thinking: { type: call.thinking ?? THINKING_MODES.adaptive } as const } : {}),
     ...(call.system ? { system: call.system } : {}),
     messages: [{ role: "user" as const, content: structuredPromptOf(settings, call) }],
     output_config: {
       // SDK stream parsing can throw before returning usage for incomplete JSON.
       format: { type: format.type, schema: format.schema },
-      ...(call.effort && streamed && call.thinking !== "disabled" ? { effort: call.effort } : {}),
+      ...(call.effort && streamed && call.thinking !== THINKING_MODES.disabled ? { effort: call.effort } : {}),
     },
   };
   return { params, format, streamed };
+}
+
+/** Preserve the exact SDK body order for private request-parity recordings. */
+export function anthropicProviderBody(settings: JobSettings, call: StructuredCall<unknown>): string {
+  const { params, streamed } = providerRequest(settings, call);
+  return JSON.stringify(streamed ? { ...params, stream: true } : params);
 }
 
 /** Include the provider-transformed schema and cache blocks in reservation byte admission. */

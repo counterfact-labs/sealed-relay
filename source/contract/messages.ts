@@ -1,15 +1,20 @@
 import { z } from "zod";
-import { executionRequest } from "@counterfact-labs/analysis-core/contracts/requests";
-import { checkRuntimeEnvironment } from "./runtime-environment.ts";
+import { analysisRelease } from "./engine";
+import { executionRequest } from "@counterfact-labs/analysis-core/contracts/execution-request";
+import { PLANNED_INPUT_BYTES } from "@counterfact-labs/analysis-core/requests/planned-limits";
+import { compactJwtPattern, hexChallenge } from "./attestation.ts";
+
+export { PRODUCTION_EVIDENCE_VERSION, RELAY_CHANNEL_AUDIENCE, RELAY_PORT, RELAY_URL, RELAY_HEALTH_PATH, RELAY_HEALTH_URL,
+  GOOGLE_ATTESTATION_ISSUER, MAX_ATTESTATION_BYTES, attestationChallenge, productionEvidence, evidenceBinding,
+  googleAttestationClaims, observedAttestationClaims, probeAttestationClaims, attestationClaims } from "./attestation.ts";
+export type { ProductionEvidence, AttestationClaims } from "./attestation.ts";
 
 /**
  * The messages that cross between the customer's machine and the sealed relay. This module is the only owner of
- * their shape: the relay, the gatekeeper and the bundle tooling all import these schemas and never redefine them.
+ * their analysis shape: the relay, the gatekeeper and the bundle tooling import these schemas and never redefine them.
+ * Public identity schemas are owned by attestation.ts and re-exported here for existing consumers.
  * Design: docs/design/sealed-model-relay.md and docs/design/relay-contract.md.
  */
-
-const compactJwtPattern = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-const hexChallenge = z.string().length(64).regex(/^[0-9a-f]+$/);
 
 /** The wire adds routing identity to the core's data-only execution envelope. */
 export const relayRequest = executionRequest.extend({
@@ -49,13 +54,13 @@ export const relayAnswer = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(false),
     nonce: z.string().max(256),
-    code: z.enum(["bad_request", "unknown_template", "bundle_version", "reservation", "model_failed", "leak_refused", "call_in_progress", "call_status", "busy"]),
+    code: z.enum(["bad_request", "unknown_template", "bundle_version", "reservation", "model_failed", "model_answer_invalid", "relay_frame_too_large", "leak_refused", "call_in_progress", "call_status", "busy"]),
   }).strict(),
 ]);
 export type RelayAnswer = z.infer<typeof relayAnswer>;
 
 export const RELAY_TLS_EXPORTER_LABEL = "EXPORTER-counterfact-relay-v1";
-export const RELAY_MAX_FRAME_BYTES = 2 * 1024 * 1024;
+export { RELAY_MAX_FRAME_BYTES } from "@counterfact-labs/analysis-core/requests/planned-limits";
 
 export const deliveryConfirmation = z.object({
   callId: z.uuid(), attemptId: z.uuid(), connectionId: z.uuid(),
@@ -79,15 +84,30 @@ const inputCount = z.number().int().nonnegative().max(200_000);
 const outputCount = z.number().int().nonnegative().max(64_000);
 /** A reservation lookup establishes the owner without reserving spend or contacting the model provider. */
 export const reservationCheck = z.object({ action: z.literal("check"), ...billingScope }).strict();
+export const disabledProbeReport = reservationCheck.omit({ action: true }).extend({ attemptId: z.uuid() });
+export const disabledProbeIdentity = disabledProbeReport.omit({ actionId: true, reservationToken: true });
+export const disabledProbeProvenanceRequest = disabledProbeReport.extend({
+  action: z.literal("disabled-probe-provenance"), releaseId: z.string().min(1).max(256),
+});
+export const disabledProbeProvenance = disabledProbeIdentity.extend({ synthetic: z.literal(true),
+  releaseId: disabledProbeProvenanceRequest.shape.releaseId,
+  reservationsEnabled: z.literal(false), authorizationsEnabled: z.literal(false),
+});
+export const DISABLED_PROBE_RECEIPTS_PATH = "/disabled-probe/receipts";
+export const disabledProbeReceiptRequest = z.strictObject({ version: z.literal(1), nonce: hexChallenge,
+  action: z.enum(["usage", "delivery"]), report: disabledProbeReport });
+export const disabledProbeReceiptResponse = disabledProbeIdentity.extend({ version: z.literal(1),
+  nonce: hexChallenge, action: disabledProbeReceiptRequest.shape.action, actionId: z.uuid(), receiptId: z.uuid(),
+});
 export const reservationIdentity = z.object({ clientId: z.string().min(1).max(128) }).strict();
-export const callCounts = z.object({ inputBytes: z.number().int().positive().max(800_000),
+export const callCounts = z.object({ inputBytes: z.number().int().positive().max(PLANNED_INPUT_BYTES),
   inputTokens: inputCount.positive(), maxOutputTokens: outputCount.positive() }).strict();
 export const authorizationRequest = z.object({ action: z.literal("authorize"), ...billingScope,
   routeId: billingId, templateId: billingId, answerFormatId: billingId, model: billingId, ...callCounts.shape }).strict();
 export const callAuthorization = z.object({ attemptId: z.uuid(), model: billingId, role: z.enum(["required", "optional"]),
   /** Stable opaque owner supplied only by the authenticated authorization service. */
   clientId: reservationIdentity.shape.clientId,
-  deadline: z.iso.datetime(), countLimits: z.object({ maxInputBytes: z.number().int().positive().max(800_000),
+  deadline: z.iso.datetime(), countLimits: z.object({ maxInputBytes: z.number().int().positive().max(PLANNED_INPUT_BYTES),
     maxInputTokens: inputCount.positive(), maxOutputTokens: outputCount.positive() }).strict() }).strict();
 export type CallAuthorization = z.infer<typeof callAuthorization>;
 export const providerUsage = z.object({ kind: z.enum(["actual", "estimated", "unpaid"]),
@@ -106,7 +126,8 @@ export const deliveryReport = z.object({ action: z.literal("delivery"), ...billi
     }) }).strict(),
     z.object({ status: z.enum(["unknown", "failed"]) }).strict(),
   ]) }).strict();
-export const reservationAction = z.discriminatedUnion("action", [reservationCheck, authorizationRequest, usageReport, deliveryReport]);
+export const reservationAction = z.discriminatedUnion("action", [reservationCheck, authorizationRequest, usageReport, deliveryReport,
+  disabledProbeProvenanceRequest]);
 export type ReservationAction = z.infer<typeof reservationAction>;
 
 export const RELAY_HEALTH_VERSION = 2;
@@ -153,99 +174,6 @@ export const relayHealthResponse = z.discriminatedUnion("ok", [
 ]);
 export type RelayHealthResponse = z.infer<typeof relayHealthResponse>;
 
-export const PRODUCTION_EVIDENCE_VERSION = 1;
-export const RELAY_CHANNEL_AUDIENCE = "https://relay.counterfactlabs.com";
-// Passthrough forwarding keeps the non-root workload's listener port unchanged.
-export const RELAY_PORT = 8443;
-export const RELAY_URL = `${RELAY_CHANNEL_AUDIENCE}:${RELAY_PORT}`;
-export const RELAY_HEALTH_PATH = "/health";
-export const RELAY_HEALTH_URL = `${RELAY_URL}${RELAY_HEALTH_PATH}`;
-export const GOOGLE_ATTESTATION_ISSUER = "https://confidentialcomputing.googleapis.com";
-export const MAX_ATTESTATION_BYTES = 32 * 1024;
-
-export const attestationChallenge = z.object({
-  version: z.literal(PRODUCTION_EVIDENCE_VERSION),
-  challenge: hexChallenge,
-}).strict();
-
-export const productionEvidence = z.object({
-  version: z.literal(PRODUCTION_EVIDENCE_VERSION),
-  token: z.string().max(MAX_ATTESTATION_BYTES).regex(compactJwtPattern),
-}).strict();
-export type ProductionEvidence = z.infer<typeof productionEvidence>;
-
-/** Google's launcher accepts up to six caller nonces, each at most 74 characters. */
-export const evidenceBinding = z.object({
-  audience: z.string().min(1).max(256).regex(/^[A-Za-z0-9:/._-]+$/),
-  nonces: z.array(z.string().min(1).max(74).regex(/^[A-Za-z0-9_:-]+$/)).min(1).max(6),
-}).strict();
-
-/** Native claims are interpreted only after the PKI chain and token signature are authenticated. */
-export const googleAttestationClaims = z.object({
-  iss: z.literal(GOOGLE_ATTESTATION_ISSUER),
-  aud: z.string(),
-  sub: z.string(),
-  iat: z.number().int(),
-  nbf: z.number().int(),
-  exp: z.number().int(),
-  eat_nonce: z.union([z.string(), z.array(z.string()).min(1).max(6)]),
-  secboot: z.literal(true),
-  dbgstat: z.literal("disabled-since-boot"),
-  oemid: z.literal(11129),
-  hwmodel: z.string(),
-  swname: z.literal("CONFIDENTIAL_SPACE"),
-  swversion: z.array(z.string()).length(1),
-  google_service_accounts: z.array(z.string()).min(1),
-  development: z.never().optional(),
-  identity: z.never().optional(),
-  submods: z.object({
-    confidential_space: z.object({
-      support_attributes: z.array(z.string()),
-      monitoring_enabled: z.object({ memory: z.literal(false) }).passthrough(),
-    }).passthrough(),
-    container: z.object({
-      image_digest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
-      image_signatures: z.array(z.object({
-        key_id: z.string(), signature: z.string().min(1),
-        signature_algorithm: z.literal("RSASSA_PSS_SHA256"),
-      }).passthrough()).min(1),
-      // Google omits both override claims when nothing was overridden; when present they must still be empty.
-      cmd_override: z.array(z.unknown()).length(0).optional(),
-      env_override: z.object({}).strict().optional(),
-      // Real tokens list the container's own environment; the relay's start-up rule decides which settings are allowed.
-      env: z.record(z.string(), z.string()).refine(env => {
-        try { checkRuntimeEnvironment(env); return true; } catch { return false; }
-      }),
-    }).passthrough(),
-  }).passthrough(),
-}).passthrough();
-
-/** Authenticated observations describe a refused workload without granting it an admitted identity. */
-export const observedAttestationClaims = googleAttestationClaims.extend({
-  dbgstat: z.string(),
-  submods: googleAttestationClaims.shape.submods.extend({
-    container: googleAttestationClaims.shape.submods.shape.container.extend({
-      image_signatures: z.array(googleAttestationClaims.shape.submods.shape.container.shape.image_signatures.element),
-      cmd_override: z.array(z.unknown()).optional(),
-      env_override: z.record(z.string(), z.unknown()).optional(),
-    }),
-  }),
-});
-
-/**
- * Local development claims. These cannot establish production identity; production uses native Google claims.
- */
-export const attestationClaims = z.object({
-  iss: z.string().url(),
-  /** The relay image's digest. Must be one we published. */
-  imageDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/),
-  /** Hash of the relay's channel public key, so the token is bound to this connection. */
-  channelKeyHash: z.string().regex(/^[0-9a-f]{64}$/),
-  exp: z.number().int(),
-  iat: z.number().int(),
-}).passthrough();
-export type AttestationClaims = z.infer<typeof attestationClaims>;
-
 const assetMetadata = z.object({
   /** HMAC-SHA256 keyed by a secret stored only in the encrypted payload. */
   fingerprint: z.string().regex(/^[0-9a-f]{64}$/),
@@ -253,6 +181,7 @@ const assetMetadata = z.object({
 }).strict();
 
 export const bundleMetadata = z.object({
+  analysis: analysisRelease.optional(),
   templates: z.record(z.string().min(1), assetMetadata.extend({
     role: z.enum(["required", "optional"]),
     answerFormats: z.array(z.string().min(1)).min(1),

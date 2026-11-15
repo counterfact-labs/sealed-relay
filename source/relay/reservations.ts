@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { stableStringify } from "@counterfact-labs/analysis-core/llm/stable-json";
-import { callAuthorization, deliveryReceipt, reservationAction, reservationIdentity, type CallAuthorization, type DeliveryReceipt,
+import { callAuthorization, deliveryReceipt, disabledProbeProvenance, reservationAction, reservationIdentity, type CallAuthorization, type DeliveryReceipt,
   type ReservationAction } from "../contract/messages";
 
 export const BILLING_ENDPOINT = "https://app.counterfactlabs.com/api/cli/relay-reservations";
@@ -23,7 +23,9 @@ export class ReservationError extends Error {
 export function createReservations(options: {
   evidence(binding: { audience: string; nonces: string[] }): Promise<string>;
   exchange(url: string, body: ReservationAction, headers: { "x-relay-attestation": string }): Promise<unknown>;
-}): Reservations {
+}): Reservations & {
+  readStoredSyntheticProvenance(input: Extract<ReservationAction, { action: "disabled-probe-provenance" }>): Promise<ReturnType<typeof disabledProbeProvenance.parse>>;
+} {
   async function send(input: ReservationAction) {
     const body = reservationAction.parse(input);
     const nonce = "cf-relay-billing-v1:" + createHash("sha256")
@@ -36,7 +38,7 @@ export function createReservations(options: {
     let snapshot: UsageReport | DeliveryReport;
     try {
       const parsed = reservationAction.parse(input);
-      if (parsed.action === "authorize" || parsed.action === "check") throw new ReservationError();
+      if (parsed.action !== "usage" && parsed.action !== "delivery") throw new ReservationError();
       snapshot = parsed;
     } catch { throw new ReservationError(); }
     // Retry the identical action, including its id. A lost response may already be durable.
@@ -46,6 +48,9 @@ export function createReservations(options: {
     throw new ReservationError();
   }
   return {
+    async readStoredSyntheticProvenance(input) {
+      try { return disabledProbeProvenance.parse(await send(input)); } catch { throw new ReservationError(); }
+    },
     async checkReservation(input) {
       try { return reservationIdentity.parse(await send(input)); } catch { throw new ReservationError(); }
     },

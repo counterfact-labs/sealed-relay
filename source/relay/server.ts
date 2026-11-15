@@ -3,31 +3,36 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { createServer, type Server } from "node:https";
 import type { TLSSocket } from "node:tls";
 import type { Socket } from "node:net";
-import { RELAY_HEALTH_MAX_REQUEST_BYTES, RELAY_HEALTH_PATH, RELAY_HEALTH_VERSION, RELAY_MAX_FRAME_BYTES, relayAnswer, relayHealthRequest, relayHealthResponse,
+import { DISABLED_PROBE_RECEIPTS_PATH, RELAY_HEALTH_MAX_REQUEST_BYTES, RELAY_HEALTH_PATH, RELAY_HEALTH_VERSION, RELAY_MAX_FRAME_BYTES, relayAnswer, relayHealthRequest, relayHealthResponse,
   type RelayAnswer, type RelayHealthResponse } from "../contract/messages";
 import type { DevIssuer } from "./dev-issuer";
-import { handleRequest, type HandleOptions } from "./handle";
+import { createDevelopmentChannel } from "./development-channel";
+import { createRelayRuntime, handleRequest, type HandleOptions } from "./handle";
 import { readJsonBody, RequestBodyError } from "./read-body";
 import { createRelayChannel, type ProductionChannelOptions } from "./channel.ts";
 import { generateTlsCredentials } from "./tls.ts";
 import { validateWorkloadPolicy } from "../gatekeeper/trust/policy.ts";
 import { createConnectionAdmission } from "./connection-admission.ts";
+import { ANALYSIS_DATA_FRAME_BYTES } from "@counterfact-labs/analysis-core/contracts/relay-analysis";
 
 export type { ProductionChannelOptions } from "./channel.ts";
 
 export const DEFAULT_MAX_BODY_BYTES = RELAY_MAX_FRAME_BYTES;
 export type ServerOptions = {
+  developmentDelivery?: boolean;
   tls?: { key: string | Buffer; cert: string | Buffer };
   handle?: HandleOptions;
   issueAttestation?: DevIssuer;
   production?: ProductionChannelOptions;
   health?: (input: unknown) => Promise<RelayHealthResponse>;
   maxBodyBytes?: number;
+  now?: () => number;
 };
 
-function send(response: ServerResponse, status: number, body: string, contentType: string): void {
+function send(response: ServerResponse, status: number, body: string, contentType: string, now?: () => number): void {
   if (response.destroyed || response.writableEnded) return;
   response.statusCode = status;
+  if (now) response.setHeader("date", new Date(now()).toUTCString());
   response.setHeader("content-type", contentType);
   response.setHeader("content-length", String(Buffer.byteLength(body)));
   response.setHeader("cache-control", "no-store");
@@ -35,8 +40,8 @@ function send(response: ServerResponse, status: number, body: string, contentTyp
   response.end(body);
 }
 
-function sendAnswer(response: ServerResponse, status: number, answer: RelayAnswer): void {
-  send(response, status, JSON.stringify(relayAnswer.parse(answer)), "application/json; charset=utf-8");
+function sendAnswer(response: ServerResponse, status: number, answer: RelayAnswer, now?: () => number): void {
+  send(response, status, JSON.stringify(relayAnswer.parse(answer)), "application/json; charset=utf-8", now);
 }
 
 // The channel hash is derived from the same leaf certificate and key that HTTPS uses.
@@ -44,6 +49,7 @@ export function createRelayServer(options: ServerOptions): Server {
   const maxBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
   let server: Server, channelKeyHash: string;
   let production: ProductionChannelOptions | undefined;
+  const developmentChannels = new WeakMap<TLSSocket, ReturnType<typeof createDevelopmentChannel>>();
   const channels = new WeakMap<TLSSocket, ReturnType<typeof createRelayChannel>>();
   const developmentConnections = new WeakMap<Socket, string>();
   try {
@@ -58,6 +64,11 @@ export function createRelayServer(options: ServerOptions): Server {
       headersTimeout: 10_000, requestTimeout: 30_000 });
   } catch {
     throw new Error("Invalid relay server configuration");
+  }
+  if (!production && options.developmentDelivery) {
+    const runtime = createRelayRuntime(options.handle!);
+    server.on("secureConnection", socket => { developmentChannels.set(socket, createDevelopmentChannel(socket, runtime)); });
+    server.once("close", () => { runtime.close(); });
   }
   if (production) {
     server.maxConnections = 256;
@@ -85,21 +96,36 @@ export function createRelayServer(options: ServerOptions): Server {
       request.resume();
       if (isHealth) {
         send(response, status, JSON.stringify({ version: RELAY_HEALTH_VERSION, ok: false,
-          code: code === "bad_request" ? "bad_request" : "unavailable" }), "application/json; charset=utf-8");
-      } else sendAnswer(response, status, { ok: false, nonce: "", code });
+          code: code === "bad_request" ? "bad_request" : "unavailable" }), "application/json; charset=utf-8", options.now);
+      } else sendAnswer(response, status, { ok: false, nonce: "", code }, options.now);
     };
     // A late upload error must be harmless even when the route was refused before reading.
     request.on("error", () => {});
     try {
       if (options.production && !isHealth) {
         const channel = channels.get(request.socket as TLSSocket);
-        if (!channel || request.method !== "POST" || !["/attestation", "/relay", "/delivery"].includes(request.url ?? "")) {
+        const isCaptureDispatch = request.url === "/capture/dispatch" && !!production!.captureDispatch;
+        const isDisabledProbe = request.url === DISABLED_PROBE_RECEIPTS_PATH && !!production!.disabledProbeReceipts;
+        if (!channel || request.method !== "POST" || !isCaptureDispatch && !isDisabledProbe && !["/attestation", "/relay", "/delivery",
+          "/analysis/start", "/analysis/advance", "/analysis/cancel"].includes(request.url ?? "")) {
           request.socket.destroy(); return;
         }
-        const cap = request.url === "/relay" && channel.isAuthenticated() ? maxBytes : Math.min(maxBytes, 1024);
+        const dataRoute = isCaptureDispatch || ["/relay", "/analysis/start", "/analysis/advance"].includes(request.url!);
+        const dataCap = request.url!.startsWith("/analysis/") ? Math.min(maxBytes, ANALYSIS_DATA_FRAME_BYTES) : maxBytes;
+        const cap = dataRoute && channel.isAuthenticated() ? dataCap : Math.min(maxBytes, 1024);
         const input = await readJsonBody(request, cap);
         const result = await channel.dispatch(request.url!, input);
-        send(response, result.status, JSON.stringify(result.body), "application/json; charset=utf-8");
+        send(response, result.status, JSON.stringify(result.body), "application/json; charset=utf-8", options.now);
+        return;
+      }
+      if (options.developmentDelivery && !isHealth && request.url !== "/attestation") {
+        const channel = developmentChannels.get(request.socket as TLSSocket);
+        if (!channel || request.method !== "POST" || !["/relay", "/delivery"].includes(request.url ?? "")) {
+          request.socket.destroy(); return;
+        }
+        const input = await readJsonBody(request, request.url === "/delivery" ? 1024 : maxBytes);
+        const result = await channel.dispatch(request.url!, input);
+        send(response, result.status, JSON.stringify(result.body), "application/json; charset=utf-8", options.now);
         return;
       }
       const method = request.url === "/relay" || isHealth ? "POST" : request.url === "/attestation" ? "GET" : undefined;
@@ -110,7 +136,8 @@ export function createRelayServer(options: ServerOptions): Server {
         return;
       }
       if (method === "GET") {
-        send(response, 200, options.issueAttestation!(channelKeyHash), "application/jwt");
+        developmentChannels.get(request.socket as TLSSocket)?.attest();
+        send(response, 200, options.issueAttestation!(channelKeyHash), "application/jwt", options.now);
         return;
       }
       const input = await readJsonBody(request, isHealth ? Math.min(maxBytes, RELAY_HEALTH_MAX_REQUEST_BYTES) : maxBytes);
@@ -120,13 +147,13 @@ export function createRelayServer(options: ServerOptions): Server {
         if (!options.health) { refuse(503, "model_failed"); return; }
         const body = relayHealthResponse.parse(await options.health(parsed.data));
         send(response, body.ok ? 200 : body.code === "bad_request" ? 400 : 503,
-          JSON.stringify(body), "application/json; charset=utf-8");
+          JSON.stringify(body), "application/json; charset=utf-8", options.now);
         return;
       }
       let connectionId = developmentConnections.get(request.socket);
       if (!connectionId) { connectionId = randomUUID(); developmentConnections.set(request.socket, connectionId); }
       const answer = await handleRequest(input, options.handle!, connectionId);
-      sendAnswer(response, 200, answer);
+      sendAnswer(response, 200, answer, options.now);
     } catch (error) {
       // Neither parse errors nor dependency exceptions are safe response or log content.
       refuse(error instanceof RequestBodyError ? error.status : isHealth ? 503 : 500,

@@ -1,10 +1,14 @@
 import { z } from "zod";
 import type { JobSettings } from "../settings";
+import { description } from "../llm/description-ref";
+import { findingAudienceSchema } from "../data/finding-types";
+import { findingAudienceEnabled } from "./finding-audience-switch";
+import { findingActivitySchema } from "../contracts/finding-activity";
+import { notActiveEnabled } from "./finding-activity-switch";
 import { betterAsCodeEnabled } from "./better-as-code-switch";
 import { untrustedContentCheckEnabled } from "./untrusted-content-switch";
 import { sourceNotesSchema } from "./source-notes-schema";
-import type { SourceNotes } from "./source-notes-schema";
-import { findingsSchema, findingsSchemaFor, inspectFixSchema, rawFindingSchema, type RawFinding } from "./wire-schemas";
+import { findingsSchema, findingsSchemaFor, inspectFixSchema, rawFindingSchema } from "./wire-schemas";
 
 // Selection and enumeration share these axes so a new format switch also ships in the bundle.
 const FORMAT_SWITCHES = {
@@ -14,9 +18,14 @@ const FORMAT_SWITCHES = {
     suffix: "-no-untrusted", suffixWhen: false },
   betterAsCode: { setting: "CF_FINDING_BETTER_AS_CODE", enabled: betterAsCodeEnabled,
     suffix: "-better-as-code", suffixWhen: true },
+  audience: { setting: "CF_FINDING_AUDIENCE", enabled: findingAudienceEnabled,
+    suffix: "-audience", suffixWhen: true },
+  activity: { setting: "CF_NOT_ACTIVE_GROUP", enabled: notActiveEnabled,
+    suffix: "-activity", suffixWhen: true },
 } as const;
 type FormatSwitches = { [K in keyof typeof FORMAT_SWITCHES]: boolean };
 
+// Returned settings mix request switches with local-only ones; filter them before building relay inputs.
 export function findingsFormat(settings: JobSettings) {
   const entries = Object.entries(FORMAT_SWITCHES).map(([key, rule]) => ({ key, rule, enabled: rule.enabled(settings) }));
   return {
@@ -40,20 +49,32 @@ function withoutOutcome(schema: typeof findingsSchema) {
   })) });
 }
 type FindingsAnswer = z.infer<ReturnType<typeof withoutOutcome>> | z.infer<typeof findingsSchema>;
+// A nested provider object exceeds the established grammar budget; saved data stays structured.
+const wireActivity: z.ZodType<string | undefined> = z.string();
+const wireActivitySchema = wireActivity.catch(undefined);
 // Saved checkpoints and chat fixes can predate this analysis-only wire field.
 export const savedInspectFixSchema = inspectFixSchema.extend({ expectedOutcome: z.string().default("") });
-const savedFindingsSchema = z.array(rawFindingSchema.extend({ fixes: z.array(savedInspectFixSchema).min(1), sourceNotes: sourceNotesSchema.nullable().optional().catch(null) }));
+const savedFindingsSchema = z.array(rawFindingSchema.extend({ audience: findingAudienceSchema.optional().catch(undefined),
+  activity: findingActivitySchema.optional().catch(undefined),
+  fixes: z.array(savedInspectFixSchema).min(1), sourceNotes: sourceNotesSchema.nullable().optional().catch(null) }));
+export type SavedFinding = z.infer<typeof savedFindingsSchema>[number];
 // Provider acceptance can vary even below our local budget; keep the previous
 // schema and prompt available without changing how saved fixes are read.
 export function findingsAnswerSchema(settings: JobSettings) {
   const format = findingsFormat(settings);
-  const schema = findingsSchemaFor(format.settings);
-  return format.switches.expectedOutcome ? schema : withoutOutcome(schema);
+  const complete = findingsSchemaFor(format.settings);
+  const base = format.switches.expectedOutcome ? complete : withoutOutcome(complete);
+  const finding = base.shape.findings.element;
+  // Parsing may discard a bad label while the provider still requires the field.
+  const audience: z.ZodType<z.infer<typeof findingAudienceSchema> | undefined> = findingAudienceSchema.describe(description("finding-audience"));
+  const withAudience = format.switches.audience ? finding.extend({ audience: audience.catch(undefined) }) : finding;
+  return z.object({ findings: z.array(format.switches.activity
+    ? withAudience.extend({ activity: wireActivitySchema }) : withAudience) });
 }
 
-export function findingsFromAnswer(answer: FindingsAnswer): RawFinding[] {
+export function findingsFromAnswer(answer: FindingsAnswer): SavedFinding[] {
   return parseSavedFindings(answer.findings);
 }
-export function parseSavedFindings(raw: unknown): (RawFinding & { sourceNotes?: SourceNotes | null })[] {
+export function parseSavedFindings(raw: unknown): SavedFinding[] {
   return savedFindingsSchema.parse(raw);
 }

@@ -2,6 +2,10 @@
 !Dockerfile
 !runtime.mjs
 !sealed.json
+!engine-sealed.json
 !release.pub
 !model-credential.enc
 !lock-root
+!engine-bootstrap.mjs
+!engine-channel.node
+!engine-resources.json

@@ -41,7 +41,9 @@ export function createBundleMetadata(registry: InstructionRegistry, key: Uint8Ar
   return bundleMetadata.parse({
     templates: Object.fromEntries(Object.entries(registry.templates).map(([name, template]) => {
       const item = policy[name];
-      if (Object.hasOwn(known, name) && stableStringify(item) !== stableStringify(known[name])) throw new Error("Invalid bundle policy");
+      // Older bundles omit this local validation hint; their authorization fields must still match.
+      const comparable = { ...item, answerValidation: item?.answerValidation ?? known[name]?.answerValidation };
+      if (Object.hasOwn(known, name) && stableStringify(comparable) !== stableStringify(known[name])) throw new Error("Invalid bundle policy");
       if (!item || new Set(item.answerFormats).size !== item.answerFormats.length ||
           item.answerFormats.some(format => !Object.hasOwn(registry.answerFormats, format))) throw new Error("Invalid bundle policy");
       return [name, { ...asset("template", name, stableStringify(template)), role: item.role, answerFormats: [...item.answerFormats].sort() }];
@@ -61,6 +63,8 @@ export function verifyBundleMetadata(metadata: unknown, registry: InstructionReg
   // Older releases remain readable; their metadata cannot enable sealed headline planning.
   if (!supplied.headlinePlan) delete expected.headlinePlan;
   else if (supplied.headlinePlan.resultVersion === undefined && expected.headlinePlan) delete expected.headlinePlan.resultVersion;
+  // Analysis compatibility is release data, independent of wording fingerprints.
+  if (supplied.analysis) expected.analysis = supplied.analysis;
   if (stableStringify(supplied) !== stableStringify(expected)) {
     throw new Error("Invalid bundle metadata");
   }

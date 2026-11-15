@@ -1,6 +1,6 @@
 {
   "name": "@counterfact-labs/analysis-core",
-  "version": "0.7.1",
+  "version": "0.8.3",
   "type": "module",
   "dependencies": {
     "zod": "4.6.5"

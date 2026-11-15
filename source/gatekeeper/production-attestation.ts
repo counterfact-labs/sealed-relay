@@ -1,12 +1,14 @@
 import { constants, verify, X509Certificate } from "node:crypto";
 import { z } from "zod";
 import { GOOGLE_ATTESTATION_ISSUER, MAX_ATTESTATION_BYTES, PRODUCTION_EVIDENCE_VERSION,
-  RELAY_CHANNEL_AUDIENCE, attestationChallenge, evidenceBinding, googleAttestationClaims, observedAttestationClaims, productionEvidence } from "../contract/messages.ts";
+  evidenceBinding, googleAttestationClaims, observedAttestationClaims, probeAttestationClaims, productionEvidence } from "../contract/attestation.ts";
 import { decodeBase64url } from "../transport/base64url.ts";
 import { isApprovedHardware } from "./trust/hardware.ts";
 import { AttestationError } from "./attestation.ts";
 import { validateCertificatePath } from "./certificate-path.ts";
 import { validateProductionTrust, validateWorkloadPolicy, type ProductionTrust, type WorkloadPolicy } from "./trust/policy.ts";
+import { channelEvidenceBinding, type ChannelBinding, type EvidenceBinding } from "./channel-binding.ts";
+export { channelEvidenceBinding, type ChannelBinding, type EvidenceBinding } from "./channel-binding.ts";
 export type { ProductionTrust, WorkloadPolicy } from "./trust/policy.ts";
 
 /** A published client needs every trust constraint configured before it can connect to production. */
@@ -16,8 +18,6 @@ export function assertProductionTrustConfigured(value: unknown): asserts value i
   } catch { throw new Error("Production trust is not configured for a CLI release."); }
 }
 
-export type EvidenceBinding = { audience: string; nonces: readonly string[] };
-export type ChannelBinding = { exportedKeyMaterial: Uint8Array; challenge: string };
 export type VerifiedProductionAttestation = { iss: string; imageDigest: string; iat: number; exp: number };
 export type ObservedAttestation = { claims: z.infer<typeof observedAttestationClaims> };
 
@@ -28,18 +28,6 @@ const headerSchema = z.object({
   x5c: z.array(z.string().min(1).max(8192)).min(1).max(5),
 }).strict();
 
-
-/** Both peers supply bytes from their actual TLS socket; the transport owns freshness and socket reuse. */
-export function channelEvidenceBinding(binding: ChannelBinding): EvidenceBinding {
-  try {
-    attestationChallenge.parse({ version: PRODUCTION_EVIDENCE_VERSION, challenge: binding.challenge });
-    if (!(binding.exportedKeyMaterial instanceof Uint8Array) || binding.exportedKeyMaterial.byteLength !== 32) throw new Error();
-    return { audience: RELAY_CHANNEL_AUDIENCE,
-      nonces: [Buffer.from(binding.exportedKeyMaterial).toString("base64url"), binding.challenge] };
-  } catch {
-    throw new AttestationError("Invalid production attestation channel binding");
-  }
-}
 
 /** The caller's binding comes from the channel/health/action owner, never from the token being verified. */
 export async function verifyProductionEvidence(token: string, binding: EvidenceBinding, trust: ProductionTrust,
@@ -58,6 +46,17 @@ export async function verifyWorkloadEvidence(token: string, binding: EvidenceBin
   try { validated = validateWorkloadPolicy(policy); }
   catch { throw new AttestationError("Malformed production attestation evidence"); }
   return verifyEvidence(token, binding, validated, now);
+}
+
+/** Bootstrap may bound this candidate before verification; it is never an authenticated time sample. */
+export function unverifiedEvidenceIssueTime(token: string): number {
+  try {
+    productionEvidence.parse({ version: PRODUCTION_EVIDENCE_VERSION, token });
+    const candidate: unknown = JSON.parse(decodeBase64url(token.split(".")[1]).toString("utf8"));
+    const iat = (candidate as { iat?: unknown } | null)?.iat;
+    if (typeof iat !== "number" || !Number.isSafeInteger(iat) || !Number.isSafeInteger(iat * 1000)) throw new Error();
+    return iat;
+  } catch { throw new AttestationError("Malformed production attestation evidence"); }
 }
 
 async function authenticate(token: string, binding: EvidenceBinding, roots: readonly string[], now: number): Promise<Buffer> {
@@ -97,24 +96,45 @@ function validateClaimsBinding(claims: Pick<ObservedAttestation["claims"], "aud"
     nonces.some((nonce, index) => nonce !== binding.nonces[index])) throw new Error();
 }
 
-/** Parses authenticated claims. Callers that observe deliberately non-compliant workloads may pass a looser shape. */
+/** An additional validation gate; parser transformations never change the authenticated observation. */
 export type ObservedClaimsSchema = { parse(value: unknown): ObservedAttestation["claims"] };
 
 /**
  * Reviewed roots authenticate probe facts; this result cannot substitute for workload admission.
- * The default schema is the strict observed shape; a probe owner can supply its own shape for claims
- * that Google omits on non-compliant workloads, but authentication and binding are always enforced here.
+ * Only the contract owner's probe shape may relax missing signature/support arrays. Caller schemas
+ * can impose stricter validation, but freshness, binding, issuer and all other claim rules stay fixed.
  */
 export async function observeGoogleEvidence(token: string, binding: EvidenceBinding, roots: readonly string[],
   now = Math.floor(Date.now() / 1000), claimsSchema: ObservedClaimsSchema = observedAttestationClaims): Promise<ObservedAttestation> {
   const payload = await authenticate(token, binding, roots, now);
   try {
-    const claims = claimsSchema.parse(JSON.parse(payload.toString("utf8")));
+    const rawClaims: unknown = JSON.parse(payload.toString("utf8"));
+    const claims = probeAttestationClaims.parse(rawClaims);
     validateClaimsBinding(claims, binding, now);
+    // Isolate even passthrough fields from caller mutation and discard any rewritten parser output.
+    claimsSchema.parse(structuredClone(rawClaims));
     return { claims };
   } catch {
     throw new AttestationError("Invalid production attestation claims or binding");
   }
+}
+
+/** TEST-only observation for the disposable sandbox's local P-256 signer; never used for admission. */
+export async function observeD2GoogleEvidence(token: string, binding: EvidenceBinding, roots: readonly string[], now: number) {
+  const payload = await authenticate(token, binding, roots, now);
+  const container = googleAttestationClaims.shape.submods.shape.container;
+  const space = googleAttestationClaims.shape.submods.shape.confidential_space;
+  const schema = googleAttestationClaims.extend({ submods: googleAttestationClaims.shape.submods.extend({
+    confidential_space: space.extend({ support_attributes: space.shape.support_attributes.refine(attributes =>
+      attributes.includes("STABLE") && attributes.includes("USABLE") && attributes.every(value => ["STABLE", "USABLE"].includes(value))) }),
+    container: container.extend({
+      image_signatures: z.array(container.shape.image_signatures.element.extend({ signature_algorithm: z.literal("ECDSA_P256_SHA256") })).min(1),
+      env_override: z.record(z.string(), z.string()).refine(value => Object.keys(value).length === 0).optional(),
+    }),
+  }) });
+  const claims = schema.parse(JSON.parse(payload.toString("utf8")));
+  validateClaimsBinding(claims, binding, now);
+  return { claims };
 }
 
 async function verifyEvidence(token: string, binding: EvidenceBinding, trust: WorkloadPolicy,

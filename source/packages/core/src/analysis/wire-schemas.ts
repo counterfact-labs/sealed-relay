@@ -4,6 +4,8 @@ import type { JobSettings } from "../settings";
 import { proposalExplanationSchema } from "../proposals/explanation-schema";
 import { fixConfidenceSchema, fixDeltaChangeSchema, fixDeltaEdgeKindSchema, fixFactsSchema, fixStatusSchema } from "../data/finding-types";
 import { defaultCategories, producedCategories } from "./categories";
+import { NODE_FILE_ROLES, archNodeKindSchema } from "../contracts/public-report-schema";
+export { NODE_FILE_ROLES } from "../contracts/public-report-schema";
 /* Structured-output schemas for mapping and findings. Cleanup happens after
    parsing so one unusable claim does not cost the rest of the response. */
 
@@ -21,24 +23,15 @@ export const archToolSchema = z.object({
   label: z.string(),
   // Server metadata keeps names stable so findings and edits retain their keys.
   source: z.literal("mcp").optional(),
+  description: z.string().optional(),
+  qualifiedName: z.string().optional(),
+  input_schema: z.record(z.string(), z.unknown()).optional(),
+  implementation: z.object({ path: z.string(), span: z.object({ from: z.number().int(), to: z.number().int() }) }).optional(),
   brand: z
     .string()
     .nullable()
     .default(() => null),
 });
-/** The roles a unit's definition file can play (`NodeFileRole` in db/schema). */
-export const NODE_FILE_ROLES = [
-  "system prompt",
-  "soul",
-  "knowledge",
-  "skill",
-  "config",
-  "tools",
-  "mcp",
-  "template",
-  "reference",
-  "code",
-] as const;
 /* A definition file as the extractor names it: a role and a path, and for a
    skill its name. Paths only — `attachFiles` reads the text. */
 export const archFileRefSchema = z.object({
@@ -54,7 +47,7 @@ export type ArchFileRef = z.infer<typeof archFileRefSchema>;
 export const archNodeSchema = z.object({
   id: z.string().min(1),
   label: z.string().min(1),
-  kind: z.enum(["entry", "agent", "tool", "store", "exit"]),
+  kind: archNodeKindSchema,
   desc: z.string(),
   meta: z.string().nullable(),
   sourceRef: sourceRefSchema.nullable(),
@@ -70,7 +63,7 @@ export const archNodeSchema = z.object({
 export const archEdgeSchema = z.object({
   from: z.string().min(1),
   to: z.string().min(1),
-  kind: z.enum(["invokes", "delegates", "reads", "writes", "emits"]),
+  kind: fixDeltaEdgeKindSchema,
   label: z.string().nullable(),
   sourceRef: sourceRefSchema.nullable(),
 });

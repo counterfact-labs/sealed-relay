@@ -1,9 +1,12 @@
 {
   "schemaVersion": 1,
-  "relayVersion": "1.0.1",
-  "runtimeSha256": "41aecba4428661d6333f759522dfd9e549fa8b890d40daba4aa68aa65c328afe",
+  "relayVersion": "relay-1.1.0",
+  "runtimeSha256": "2ac37c7f63d271540fa86f2c28aa7185bb8bc2b0442d364d2b10388bf659d560",
+  "childSha256": "3c3ee2475297155a697f16115a5750b19ab8767ac7ccad83fe6b27c11ac4dc19",
   "nodeVersion": "24.21.0",
   "npmVersion": "11.19.0",
   "esbuildVersion": "0.28.2",
-  "image": null
+  "image": null,
+  "sourceCommit": "cf0726709100ff054688d6c3ad9a2993ed02060b",
+  "sourceEpoch": 1794764612
 }

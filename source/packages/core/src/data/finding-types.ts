@@ -1,5 +1,7 @@
 import { z } from "zod";
 import { fixStatusSchema } from "../findings/fix-status";
+export const findingAudienceSchema = z.enum(["users", "team"]);
+export type FindingAudience = z.infer<typeof findingAudienceSchema>;
 export { fixStatusSchema } from "../findings/fix-status";
 export const fixConfidenceSchema = z.enum(["high", "medium", "low"]);
 export const fixDeltaChangeSchema = z.enum(["added", "edited", "removed"]);
@@ -48,3 +50,8 @@ export const fixFactsSchema = z.object({
   alsoFixes: z.array(z.string()).default([]),
   delta: fixDeltaSchema.nullable(),
 });
+
+/** Static findings never expand model instructions, answer formats or provider requests. */
+export function isMechanicalCategory(v: unknown): v is "token_waste" {
+  return v === "token_waste";
+}

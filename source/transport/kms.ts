@@ -8,10 +8,18 @@ export function kmsKeyName(value: string): string {
 }
 
 export function kmsKeyVersionName(value: string): string {
+  kmsKeyForVersion(value);
+  return value;
+}
+
+export function kmsKeyForVersion(value: string): string {
   const match = /^(.*)\/cryptoKeyVersions\/[1-9][0-9]*$/.exec(value);
   if (!match) throw new Error("Invalid KMS key configuration");
-  kmsKeyName(match[1]);
-  return value;
+  return kmsKeyName(match[1]);
+}
+
+export function kmsKeyVersionProject(value: string): string {
+  return kmsKeyForVersion(value).split("/")[1];
 }
 
 export function kmsBase64(value: unknown): Buffer {

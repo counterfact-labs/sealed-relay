@@ -1,41 +1,69 @@
-import { request as httpsRequest, type RequestOptions } from "node:https";
-import type { ClientRequest, IncomingMessage } from "node:http";
-import { anthropicInputTokens, anthropicLlm } from "../adapters/anthropic.ts";
-import { requestBoundedResponse } from "../transport/http-response.ts";
-import { createConfidentialSpaceClient } from "./confidential-space.ts";
-import { createRelayRuntime } from "./handle.ts";
-import { checkLeak } from "./leak-check.ts";
-import { BILLING_ENDPOINT, createReservations, ReservationError } from "./reservations.ts";
-import type { ProductionRuntimeInput } from "./production-runtime-types.ts";
-
-type BillingRequest = (url: URL, options: RequestOptions, receive: (response: IncomingMessage) => void) => ClientRequest;
-type Dependencies = {
-  evidence?: ReturnType<typeof createConfidentialSpaceClient>["issueEvidence"];
-  request?: BillingRequest;
-};
+import type { ProductionRuntimeInput, AnalysisSessionPorts } from "./production-runtime-types.ts";
+import { engineIdentity } from "../bundle/seal/engine.ts";
+import { createConfinedSession } from "./engine-host.ts";
+import { analysisFailure } from "../packages/core/src/contracts/relay-analysis";
+import type { ConfinedSession } from "../packages/core/src/contracts/engine-process";
+import { findingAudienceSettings } from "@counterfact-labs/analysis-core/analysis/finding-audience-switch";
+import { createProductionCallRuntime, type ProductionCallDependencies } from "./production-call-runtime.ts";
 
 /** Compose the paid-attempt owners; startup supplies an authenticated registry and a constrained client. */
-export async function createProductionRuntime(input: ProductionRuntimeInput, dependencies: Dependencies = {}) {
-  if (input.billingEndpoint !== BILLING_ENDPOINT) throw new ReservationError();
-  const request = dependencies.request ?? httpsRequest;
-  const launcher = dependencies.evidence ?? createConfidentialSpaceClient().issueEvidence;
-  const reservations = createReservations({ evidence: launcher, async exchange(address, body, headers) {
-    try {
-      const payload = JSON.stringify(body);
-      const result = await requestBoundedResponse(receive => request(new URL(address), {
-        method: "POST", agent: false, rejectUnauthorized: true, maxHeaderSize: 16 * 1024,
-        headers: { ...headers, "content-type": "application/json", accept: "application/json",
-          "content-length": Buffer.byteLength(payload), "accept-encoding": "identity" },
-      }, receive), { maxBytes: 64 * 1024, timeoutMs: 5000, requestBody: payload,
-        validate(response) {
-          if (response.statusCode !== 200 || !/^application\/json(?:\s*;|$)/i.test(response.headers["content-type"] ?? "")) throw new Error();
-        } });
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(result.body));
-    } catch { throw new ReservationError(); }
-  } });
-  return createRelayRuntime({ registry: input.registry, bundleVersion: input.registry.bundleMetadata?.version ?? "",
-    reservations, checkLeak,
-    countInputTokens: (call, settings) => anthropicInputTokens(settings, input.modelClient, call),
-    createModel: (onUsage, settings) => anthropicLlm(settings, { client: input.modelClient, onUsage }),
-  });
+export async function createProductionRuntime(input: ProductionRuntimeInput, dependencies: ProductionCallDependencies = {}) {
+  const checkEngine = () => {
+    try { engineIdentity.parse(input.engine.identity); input.engine.checkReady(); }
+    catch { throw new Error("Sealed engine unavailable"); }
+  };
+  checkEngine();
+  const runtime = createProductionCallRuntime(input, dependencies);
+  const sessions = new Set<ConfinedSession>();
+  const bindings = new Set<Promise<ConfinedSession>>();
+  const shutdown = new AbortController();
+  let closed = false;
+  return { ...runtime,
+    async checkPolicy() { checkEngine(); await runtime.checkPolicy(); },
+    bindAnalysis(ports: AnalysisSessionPorts): Promise<ConfinedSession> {
+      const binding = bind(ports);
+      bindings.add(binding);
+      void binding.finally(() => bindings.delete(binding)).catch(() => {});
+      return binding;
+    },
+    async close() {
+      closed = true;
+      shutdown.abort();
+      try {
+        try { input.engine.close(); } finally {
+          await Promise.allSettled([...bindings]);
+          await Promise.allSettled([...sessions].map(session => session.close()));
+        }
+      } catch { /* A loader close failure must not prevent child cleanup. */ }
+      finally { runtime.close(); }
+    },
+  };
+
+  async function bind(ports: AnalysisSessionPorts): Promise<ConfinedSession> {
+    if (closed || !input.engineHost) throw analysisFailure("unavailable");
+    checkEngine();
+    const lifetime = ports.costCurveLifetime;
+    let costWorkflow = false;
+    const binding: { session?: ConfinedSession; closed: boolean } = { closed: false };
+    const signal = ports.progress.signal ? AbortSignal.any([ports.progress.signal, shutdown.signal]) : shutdown.signal;
+    const child = await createConfinedSession({ ...input.engineHost, ports: { ...ports, progress: {
+      signal, assertHeld: () => ports.progress.assertHeld(), elapsedMs: () => costWorkflow ? lifetime!.now() - lifetime!.startedAt : ports.progress.elapsedMs(),
+      checkpoint: code => ports.progress.checkpoint(code),
+    } }, runtime, bundleVersion: input.registry.bundleMetadata?.version ?? "",
+      onClose() { binding.closed = true; if (binding.session) sessions.delete(binding.session); } });
+    if (closed) { await child.close(); throw analysisFailure("unavailable"); }
+    const session: ConfinedSession = Object.freeze({
+      prepare: async (value: Parameters<ConfinedSession["prepare"]>[0]) => {
+        costWorkflow = "costCurve" in value && value.costCurve !== undefined;
+        if (costWorkflow && !lifetime) throw analysisFailure("unavailable");
+        return child.prepare({ ...value, settings: findingAudienceSettings(value.settings, input.registry.bundleMetadata) });
+      },
+      run: child.run,
+      cancel: child.cancel,
+      close: child.close,
+    });
+    binding.session = session;
+    if (!binding.closed) sessions.add(session);
+    return session;
+  }
 }

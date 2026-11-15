@@ -1,3 +1,7 @@
+export const FOLDER_TOO_LARGE_MESSAGE = "This folder has more than one analysis can read. Choose a smaller folder, such as one agent's folder.";
+
+export { RelayFrameSizeError } from "./contracts/model-errors";
+
 // Optional steps may recover from provider errors, but must preserve explicit spending stops.
 export class JobError extends Error {
   readonly retryable: boolean;

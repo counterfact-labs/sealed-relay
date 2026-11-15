@@ -1,12 +1,15 @@
+import { engineResourcePolicyBytes, validateEngineResourcePolicy } from "../../relay/engine-resources";
+import type { EngineResourcePolicy } from "../../packages/core/src/contracts/engine-resources";
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
 import { chmod, lstat, mkdir, readFile, readdir, realpath, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { checkRuntimeEnvironment, reviewedNativeImageEnvironment, runtimeEnvironmentPolicy } from "../../contract/runtime-environment";
+import { checkRuntimeEnvironment, reviewedNativeImageEnvironment, runtimeEnvironmentPolicy, runtimeIdentities } from "../../contract/runtime-environment";
 import { hashBytes, regularFile } from "./command";
-import { nativeCompiler, type NativeCompiler, type ReleaseConfig } from "./release-config";
+import { nativeCompiler, nativeEngineMountOnly, type NativeCompiler, type ReleaseConfig } from "./release-config";
 import { nativeElf } from "./native-elf";
+import type { ProductionReleaseFacts } from "../../relay/production-config";
 
 const refusal = () => new Error("Native compiler refused");
 declare const __RELAY_RUNTIME_ENVIRONMENT_SOURCE_SHA256__: string | undefined;
@@ -114,13 +117,30 @@ export function generateNativeEnvironment(): string {
     table("forbidden_names", runtimeEnvironmentPolicy.forbiddenNames) +
     table("forbidden_names_ignoring_case", runtimeEnvironmentPolicy.forbiddenNamesIgnoringCase) +
     table("fixed_environment", Object.entries(runtimeEnvironmentPolicy.fixedValues).map(([name, value]) => `${name}=${value}`)) +
-    table("approved_environment", reviewedNativeImageEnvironment);
+    table("approved_environment", reviewedNativeImageEnvironment) +
+    table("forwarded_environment", runtimeEnvironmentPolicy.forwardedValues);
 }
 
-export function nativeCompileArguments(root: string, source: string, include: string, output: string): string[] {
+export type NativeBuildOptions = { engineEnabled?: boolean; engineMountOnly?: boolean; resourcePolicy?: EngineResourcePolicy };
+export const nativeBuildDefines = (options: NativeBuildOptions): string[] => {
+  const policy = options.resourcePolicy === undefined ? undefined : validateEngineResourcePolicy(options.resourcePolicy);
+  if (policy && !options.engineEnabled) throw refusal();
+  return [
+  `-DCF_ENGINE_ENABLED=${options.engineEnabled ? 1 : 0}`, `-DCF_ENGINE_MOUNT_ONLY=${options.engineMountOnly ? 1 : 0}`,
+  ...(policy ? [`-DCF_ENGINE_RESOURCE_SLOTS=${policy.slots}`, `-DCF_ENGINE_MEMORY_MAX=${policy.memoryMaxBytes}ULL`,
+    `-DCF_ENGINE_HOST_MEMORY_BUDGET=${policy.hostMemoryBudgetBytes}ULL`, `-DCF_ENGINE_LOADER_HEADROOM=${policy.loaderHeadroomBytes}ULL`,
+    `-DCF_ENGINE_POLICY_SHA256="${hashBytes(engineResourcePolicyBytes(policy))}"`] : []),
+];
+};
+export const nativeIdentityDefines = () => [`-DCF_LOADER_UID=${runtimeIdentities.loader}`, `-DCF_ENGINE_UID=${runtimeIdentities.engine}`];
+
+export function nativeCompileArguments(root: string, source: string, include: string, output: string, options: NativeBuildOptions & { sealedEngineEnabled?: boolean } = {}): string[] {
   const lib = join(root, "lib"), sys = join(root, "sysroot"), target = join(sys, "usr/lib");
   return ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-static", "-no-pie", "-fno-lto", "-fno-use-linker-plugin", "-fno-ident", "-fstack-protector-strong",
     "-Werror=date-time", "-frandom-seed=lock-root-v1", "-ffile-prefix-map=/=.", "-fdebug-prefix-map=/=.", "-g0",
+    ...nativeBuildDefines(options),
+    `-DCF_SEALED_ENGINE_ENABLED=${options.sealedEngineEnabled ? 1 : 0}`,
+    ...nativeIdentityDefines(),
     `-B${join(root, "bin")}/`, `--sysroot=${sys}`, "-nostdinc", "-isystem", join(root, "include/gcc"),
     "-isystem", join(sys, "usr/include"), "-isystem", join(sys, "usr/include/x86_64-linux-gnu"), "-I", include,
     "-nostdlib", join(target, "crt1.o"), join(target, "crti.o"), join(lib, "crtbeginT.o"), source,
@@ -139,10 +159,14 @@ export function validateStaticAmd64Elf(bytes: Buffer): void {
   }
 }
 
-export async function compileNativeBootstrap(snapshot: string, outputDirectory: string, config: ReleaseConfig): Promise<{
-  path: string; sha256: string; toolchainSha256: string;
+export async function compileNativeBootstrap(snapshot: string, outputDirectory: string, config: ReleaseConfig & Pick<ProductionReleaseFacts, "engine">, options: Pick<NativeBuildOptions, "engineEnabled"> = {}): Promise<{
+  path: string; sha256: string; toolchainSha256: string; engineMountOnly: boolean;
 }> {
-  if (!config.nativeCompiler) throw refusal();
+  const engineMountOnly = nativeEngineMountOnly(config);
+  const engineEnabled = config.engine ? true : options.engineEnabled;
+  const resourcePolicy = config.engine ? validateEngineResourcePolicy(config.engineResources) : undefined;
+  if (config.engine && options.engineEnabled === false || !config.engine && config.engineResources) throw refusal();
+  if (!config.nativeCompiler || (engineMountOnly && engineEnabled !== true)) throw refusal();
   const owner = "contract/runtime-environment.ts";
   if (hashBytes(await regularFile(resolve(snapshot, owner))) !== await environmentOwnerHash()) throw refusal();
   const pin = config.nativeCompiler, toolchainSha256 = await verifyNativeCompiler(pin);
@@ -152,7 +176,8 @@ export async function compileNativeBootstrap(snapshot: string, outputDirectory: 
   try {
     const source = resolve(snapshot, "relay/native/lock-root.c");
     await regularFile(source);
-    execFileSync(join(pin.root, "bin/gcc"), nativeCompileArguments(pin.root, source, outputDirectory, path), {
+    // Only a pinned sealed engine needs VM flags; historical releases keep their original Node arguments.
+    execFileSync(join(pin.root, "bin/gcc"), nativeCompileArguments(pin.root, source, outputDirectory, path, { engineEnabled, resourcePolicy, engineMountOnly, sealedEngineEnabled: !!config.engine }), {
       cwd: snapshot, env: { ...nativeCompilerEnvironment(pin.root), TMPDIR: outputDirectory }, stdio: ["ignore", "pipe", "pipe"],
     });
     if (await hashNativeToolchain(pin.root) !== pin.sysrootSha256) throw refusal();
@@ -160,7 +185,7 @@ export async function compileNativeBootstrap(snapshot: string, outputDirectory: 
     const bytes = await regularFile(path);
     validateStaticAmd64Elf(bytes);
     await chmod(path, 0o555);
-    return { path, sha256: hashBytes(bytes), toolchainSha256 };
+    return { path, sha256: hashBytes(bytes), toolchainSha256, engineMountOnly };
   } catch { await rm(path, { force: true }); throw refusal(); }
   finally { await rm(header, { force: true }); }
 }

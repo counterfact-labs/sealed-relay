@@ -2,11 +2,11 @@ import { same } from "./comparison";
 import { digest, hash, runtimePolicy } from "../../gatekeeper/trust/release";
 import { resolve } from "node:path";
 import { z } from "zod";
-import { tarEntries, layerBytes } from "./archive";
+import { classifyArtifactPath, tarEntries, layerBytes } from "./archive";
 import { hashBytes, regularFile } from "./command";
-import { scanBytes } from "./image-content";
-import { isFixedImageEnvironment, reviewedNativeImageEnvironment } from "../../contract/runtime-environment";
-import { negativeProbeImageInventory, productionImageInventory, productionImagePayloadPaths } from "../../relay/production-config";
+import { scanContentBytes, scanPrivateContentBytes } from "./image-content";
+import { allowedRuntimeOverrides, isFixedImageEnvironment, reviewedNativeImageEnvironment } from "../../contract/runtime-environment";
+import { engineImagePayloadPaths, imageInventory, negativeProbeImageInventory, productionImageInventory, productionImagePayloadPaths } from "../../relay/production-config";
 import { RELAY_PORT } from "../../contract/messages";
 
 const descriptor = z.object({ digest, size: z.number().int().nonnegative(),
@@ -42,7 +42,7 @@ export async function inspectImage(path: string, forbidden: readonly string[], e
   const manifest = z.object({ schemaVersion: z.literal(2), config: descriptor, layers: z.array(descriptor).min(1) })
     .parse(json(manifestObject.bytes));
   const config = json(object(manifest.config).bytes);
-  scanBytes(object(manifest.config).bytes, forbidden);
+  scanContentBytes(object(manifest.config).bytes, forbidden);
   if (!expectedBaseDiffIds.length || !Array.isArray(config.rootfs?.diff_ids) ||
     config.rootfs.diff_ids.length !== manifest.layers.length || manifest.layers.length <= expectedBaseDiffIds.length ||
     !same(config.rootfs.diff_ids.slice(0, expectedBaseDiffIds.length), expectedBaseDiffIds)) {
@@ -50,8 +50,10 @@ export async function inspectImage(path: string, forbidden: readonly string[], e
   }
   const runtime = config.config;
   const relay = profile === "relay";
+  const engine = relay && Object.hasOwn(expectedFiles, engineImagePayloadPaths["engine-sealed.json"]);
   const labels = relay ? { "tee.launch_policy.allow_mount_destinations": "/tmp", "tee.launch_policy.allow_capabilities": "true",
-    "tee.launch_policy.allow_cmd_override": "false", "tee.launch_policy.allow_env_override": "" } :
+    "tee.launch_policy.allow_cmd_override": "false", "tee.launch_policy.allow_env_override": Object.keys(allowedRuntimeOverrides).join(","),
+    ...(engine ? { "tee.launch_policy.allow_cgroups": "true" } : {}) } :
     { "tee.launch_policy.allow_mount_destinations": "/tmp", "tee.launch_policy.log_redirect": "always" };
   if (config.os !== "linux" || config.architecture !== "amd64" || runtime.User !== (relay ? runtimePolicy.shape.bootstrap.shape.user.value : runtimePolicy.shape.user.value) ||
     !same(runtime.Entrypoint, relay ? [productionImageInventory["lock-root"].path] : ["/nodejs/bin/node", productionImageInventory["runtime.mjs"].path]) ||
@@ -74,7 +76,7 @@ export async function inspectImage(path: string, forbidden: readonly string[], e
   }
   const forbiddenPath = /(?:^|\/)(?:\.git|\.env[^/]*|node_modules|instructions|templates|descriptions\.json|example-agents|customer[^/]*|outputs?|[^/]*\.(?:tgz|tar|gz|zip|key|pem)|(?:ba|da|z|a)?sh|busybox|npm|npx|debug)(?:\/|$)/i;
   const payload: Record<string, string> = {};
-  const inventory = Object.values(relay ? productionImageInventory : negativeProbeImageInventory);
+  const inventory = Object.values(relay ? imageInventory(Object.hasOwn(expectedFiles, engineImagePayloadPaths["engine-sealed.json"])) : negativeProbeImageInventory);
   const applicationModes = new Map(inventory.map(file => [file.path.slice(1), file]));
   const applicationFiles = new Set(applicationModes.keys());
   const applicationDirectories = new Set([...applicationFiles].flatMap(path => {
@@ -86,14 +88,17 @@ export async function inspectImage(path: string, forbidden: readonly string[], e
   for (const [index, layer] of manifest.layers.entries()) {
     const { d, bytes } = object(layer);
     const decoded = layerBytes(bytes, d.mediaType);
-    scanBytes(decoded, forbidden);
     diffIds.push(`sha256:${hashBytes(decoded)}`);
     const base = index < expectedBaseDiffIds.length;
     const strictFiles = !base || strictBaseFiles;
     if (base && diffIds[index] !== expectedBaseDiffIds[index]) throw new Error("Image base layers differ from reviewed base layers");
+    // Reviewed base binaries embed source URLs; their pins must match before that exemption applies.
+    const scan = base ? scanPrivateContentBytes : scanContentBytes;
+    scan(decoded, forbidden);
     for (const entry of tarEntries(decoded)) {
       const applicationPath = entry.name === "app" || entry.name.startsWith("app/") ||
-        entry.name === "opt/counterfact" || entry.name.startsWith("opt/counterfact/");
+        entry.name === "opt/counterfact" || entry.name.startsWith("opt/counterfact/") ||
+        applicationFiles.has(entry.name) || (!base && entry.name.startsWith("nodejs/"));
       // Reject deletion/link tricks instead of treating a hidden earlier payload as the final runtime.
       if (entry.name.split("/").some(part => part.startsWith(".wh.")) ||
         (applicationFiles.has(entry.name) && entry.type !== "0") ||
@@ -116,7 +121,9 @@ export async function inspectImage(path: string, forbidden: readonly string[], e
         (entry.link && !certificate(target) && forbiddenPath.test(target)))) {
         throw new Error("Forbidden image layer file");
       }
-      scanBytes(entry.bytes, forbidden);
+      if (strictFiles && (classifyArtifactPath(entry.name) !== "public" ||
+        entry.link && classifyArtifactPath(target) !== "public")) throw new Error("Private artifact in image");
+      scan(entry.bytes, forbidden);
       if (strictFiles && (entry.bytes.subarray(0, 2).equals(Buffer.from([0x1f, 0x8b])) ||
         entry.bytes.subarray(0, 4).equals(Buffer.from([0x50, 0x4b, 0x03, 0x04])) ||
         entry.bytes.subarray(257, 262).toString("ascii") === "ustar")) throw new Error("Nested archive in image");

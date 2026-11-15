@@ -1,0 +1,202 @@
+import Anthropic from "@anthropic-ai/sdk";
+import { createPublicKey, type KeyObject } from "node:crypto";
+import { readFile } from "node:fs/promises";
+import type { Server } from "node:https";
+import { sealedBundle, RELAY_HEALTH_VERSION } from "../contract/messages.ts";
+import { openBundle } from "../bundle/seal/open.ts";
+import type { InstructionRegistry } from "../bundle/seal/serialise.ts";
+import { verifyWorkloadEvidence } from "../gatekeeper/production-attestation.ts";
+import { createConfidentialSpaceClient } from "./confidential-space.ts";
+import { createHealthHandler } from "./health.ts";
+import { filesystemEvidence } from "../contract/runtime-filesystem.ts";
+import { measureRuntimeFilesystem } from "./runtime-filesystem.ts";
+import { createWorkloadKms } from "./kms.ts";
+import { checkRuntimeEnvironment } from "../contract/runtime-environment.ts";
+import { createRelayServer, type ServerOptions } from "./server.ts";
+import { validateProductionRelease, withProductionStartupConfig } from "./production-config.ts";
+import type { Runtime } from "./production-runtime-types.ts";
+import type { ProductionCallInput } from "./production-call-runtime.ts";
+import { createRelayClock, type RelayClock } from "./clock.ts";
+import { createAttestationTimeSource } from "./attestation-time.ts";
+import { installProductionFailureBoundary, productionProviderLogging, reportProductionStartupFailure } from "./content-boundary.ts";
+import { createProviderFetch } from "./model-request.ts";
+
+export type ProductionConfig = ReturnType<typeof withProductionStartupConfig>;
+type ProductionServer = { close(): unknown };
+export type StartupDependencies = {
+  env?: NodeJS.ProcessEnv;
+  now?: () => number;
+  measure?: typeof measureRuntimeFilesystem;
+  readFile?: (path: string) => Promise<string>;
+  createKms?: (config: ReturnType<typeof validateProductionRelease> & { now(): number }) => Pick<ReturnType<typeof createWorkloadKms>, "unwrapKey" | "decryptModelCredential">;
+  launcher?: Pick<ReturnType<typeof createConfidentialSpaceClient>, "issueEvidence" | "channelEvidence">;
+  createProvider?: (options: ConstructorParameters<typeof Anthropic>[0]) => Anthropic;
+  createServer?: (options: ServerOptions) => ProductionServer;
+  listen?: (server: ProductionServer, port: number) => Promise<void>;
+};
+type StartupResource = { checkReady(): void; close(): void | Promise<void> };
+export type StartupComposition<Resource extends StartupResource | undefined> = {
+  validate(config: ReturnType<typeof validateProductionRelease>): void;
+  validateRegistry?(registry: InstructionRegistry): void;
+  load(config: ReturnType<typeof validateProductionRelease>, ports: {
+    read(path: string): Promise<string>; verificationKey: KeyObject; unwrapKey(wrapped: string): Promise<Uint8Array>;
+  }): Promise<Resource>;
+  createRuntime(input: ProductionCallInput, resource: Resource, lifecycle: { markUnhealthy(): void }): Promise<Runtime>;
+};
+
+const listen = (server: ProductionServer, port: number) => new Promise<void>((done, reject) => {
+  const https = server as Server;
+  https.once("error", reject);
+  https.listen(port, "0.0.0.0", () => { https.off("error", reject); done(); });
+});
+
+/** Construction is injected by offline tests or reviewed composition; the executable has no injection switches. */
+export function createStartup<Resource extends StartupResource | undefined>(input: ProductionConfig, dependencies: StartupDependencies, composition: StartupComposition<Resource>) {
+  let ready = false, started = false, closed = false, unhealthy = false, server: ProductionServer | undefined;
+  let runtime: Runtime | undefined;
+  let clock: RelayClock | undefined;
+  let resource: Resource | undefined;
+  let closing: Promise<void> | undefined;
+  let cleanup = Promise.resolve();
+  const markUnhealthy = () => { unhealthy = true; ready = false; };
+  const isReady = () => {
+    if (!ready || closed || unhealthy || !clock?.isHealthy()) return false;
+    try { resource?.checkReady(); return true; } catch { return false; }
+  };
+  function dispose() {
+    const owned = { server, clock, runtime, resource };
+    server = undefined; clock = undefined; runtime = undefined; resource = undefined;
+    cleanup = cleanup.then(async () => {
+      try {
+        try { await owned.server?.close(); }
+        finally {
+          try { await owned.runtime?.close?.(); }
+          finally { try { await owned.resource?.close(); } finally { owned.clock?.close(); } }
+        }
+      } catch { /* All owners are disposed even when one cleanup refuses. */ }
+    });
+    return cleanup;
+  }
+  function close() {
+    closed = true; ready = false;
+    // Each acquisition checks closed and disposes late resources in runStart's catch.
+    return closing ??= dispose();
+  }
+  async function runStart() {
+    try {
+      if (started || closed || unhealthy) throw new Error();
+      started = true;
+      checkRuntimeEnvironment(dependencies.env ?? process.env);
+      const { bundlePath, enginePath, modelCredentialPath, providerAddress, billingEndpoint, port, ...release } = input;
+      const config = validateProductionRelease(release);
+      composition.validate(config);
+      if (bundlePath !== config.bundlePath || enginePath !== config.enginePath || modelCredentialPath !== config.modelCredentialPath ||
+        providerAddress !== config.providerAddress || billingEndpoint !== config.billingEndpoint || port !== config.port) throw new Error();
+      filesystemEvidence.parse(await (dependencies.measure ?? measureRuntimeFilesystem)());
+      const verificationKey = createPublicKey(config.releasePublicKey);
+      const read = dependencies.readFile ?? (path => readFile(path, "utf8"));
+      const bundle = sealedBundle.parse(JSON.parse(await read(config.bundlePath)));
+      if (bundle.version !== config.bundleVersion) throw new Error();
+      // The canonical opener authenticates signature and compatibility before invoking unwrapKey.
+      // Delay KMS construction until that boundary, so invalid releases never contact the launcher.
+      let kms: ReturnType<NonNullable<StartupDependencies["createKms"]>> | undefined;
+      const launcher = dependencies.launcher ?? createConfidentialSpaceClient();
+      const wallNow = dependencies.now ? () => dependencies.now!() * 1000 : Date.now;
+      const nowSeconds = () => Math.floor(clock!.now() / 1000);
+      const getKms = async () => {
+        clock ??= await createRelayClock({ env: dependencies.env ?? process.env, wallNow,
+          source: createAttestationTimeSource({ workloadPolicy: config.workloadPolicy, wallNow,
+            issueEvidence: binding => launcher.issueEvidence(binding) }) });
+        if (closed) { clock.close(); throw new Error(); }
+        return kms ??= (dependencies.createKms ?? createWorkloadKms)({ ...config, now: nowSeconds });
+      };
+      let dataKey: Uint8Array | undefined;
+      let registry: InstructionRegistry;
+      try {
+        registry = await openBundle(bundle, { relayVersion: config.relayVersion, verificationKey,
+          keyService: { wrapKey: async () => { throw new Error(); },
+            unwrapKey: async wrapped => dataKey = await (await getKms()).unwrapKey(wrapped) } });
+      } finally { dataKey?.fill(0); }
+      if (closed) throw new Error();
+      composition.validateRegistry?.(registry);
+      resource = await composition.load(config, { read, verificationKey,
+        unwrapKey: async wrapped => (await getKms()).unwrapKey(wrapped) });
+      if (closed) throw new Error();
+      resource?.checkReady();
+      const credential = await (await getKms()).decryptModelCredential((await read(config.modelCredentialPath)).trim());
+      if (closed) throw new Error();
+      checkRuntimeEnvironment(dependencies.env ?? process.env);
+      const providerFetch = createProviderFetch(config.providerAddress, (input, init) => globalThis.fetch(input, init));
+      const constrainedFetch: typeof fetch = async (input, init) => {
+        checkRuntimeEnvironment(dependencies.env ?? process.env);
+        return providerFetch(input, init);
+      };
+      const modelClient = (dependencies.createProvider ?? (options => new Anthropic(options)))({
+        apiKey: credential, authToken: null, webhookKey: null, baseURL: config.providerAddress,
+        ...productionProviderLogging, maxRetries: 0,
+        fetchOptions: { redirect: "error" },
+        fetch: constrainedFetch,
+      });
+      runtime = await composition.createRuntime({ registry, modelClient, providerFetch: constrainedFetch, billingEndpoint: config.billingEndpoint, clock }, resource, { markUnhealthy });
+      if (closed) throw new Error();
+      await runtime.checkPolicy();
+      if (closed) throw new Error();
+      const health = createHealthHandler({
+        now: clock!.now,
+        release: { releaseId: config.releaseId, relayVersion: config.relayVersion,
+          bundleVersion: config.bundleVersion, workloadPolicySha256: config.workloadPolicySha256 },
+        measure: dependencies.measure ?? measureRuntimeFilesystem,
+        evidence: {
+          issueEvidence: binding => launcher.issueEvidence(binding),
+          verifyEvidence: async (token, binding) => { await verifyWorkloadEvidence(token, binding, config.workloadPolicy, nowSeconds()); },
+        },
+      });
+      server = (dependencies.createServer ?? createRelayServer)({
+        now: clock!.now,
+        // Keys and policy are checked before listening; ready then waits only for the listener acknowledgment.
+        production: { channelEvidence: binding => launcher.channelEvidence(binding),
+          execute: runtime.execute, reportDelivery: runtime.reportDelivery, reportUndelivered: runtime.reportUndelivered,
+          workloadPolicy: config.workloadPolicy, now: () => clock!.now() / 1000,
+          ...(runtime.disabledProbeReceipts ? { disabledProbeReceipts: async value => {
+            if (!isReady()) throw new Error();
+            return runtime!.disabledProbeReceipts!(value);
+          } } : {}),
+          ...(runtime.captureDispatch ? { captureDispatch: runtime.captureDispatch } : {}),
+          ...(runtime.analysis ? { analysis: { schemas: runtime.analysis.schemas, create(binding) {
+            if (!isReady()) throw new Error("Confined analysis unavailable");
+            return runtime!.analysis!.create(binding);
+          } } } : {}) },
+        health: input => isReady() ? health(input) : Promise.resolve({ version: RELAY_HEALTH_VERSION, ok: false, code: "unavailable" }),
+      });
+      await (dependencies.listen ?? listen)(server, config.port);
+      if (closed || unhealthy) throw new Error();
+      resource?.checkReady();
+      ready = true;
+    } catch {
+      closed = true; ready = false;
+      await dispose();
+      throw new Error("Production relay startup failed");
+    }
+  }
+  return { start() {
+    if (started || closed || unhealthy) {
+      closed = true; ready = false;
+      return dispose().then(() => { throw new Error("Production relay startup failed"); });
+    }
+    return runStart();
+  }, close, markUnhealthy, ready: isReady };
+}
+
+export async function runProductionStartup(startup: { start(): Promise<void> }): Promise<number> {
+  let startupComplete = false;
+  const dispose = installProductionFailureBoundary(() => startupComplete);
+  try {
+    await startup.start();
+    startupComplete = true;
+    return 0;
+  } catch {
+    dispose();
+    reportProductionStartupFailure();
+    return 1;
+  }
+}

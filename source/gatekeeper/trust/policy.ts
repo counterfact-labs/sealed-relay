@@ -1,3 +1,4 @@
+import { enginePin } from "../../contract/engine";
 import { X509Certificate } from "node:crypto";
 import { z } from "zod";
 import { hardwareModels } from "./hardware.ts";
@@ -29,13 +30,17 @@ export const workloadPolicy = z.object({
     .refine(subject => workloadZones.some(zone => subject.includes(`/zones/${zone}/`)))),
   imageSigningKeyIds: values(z.string().regex(/^[0-9a-f]{64}$/)),
 }).strict();
+export const engineRelease = z.strictObject({ imageDigest: z.string().regex(/^sha256:[0-9a-f]{64}$/), engine: enginePin });
 const productionTrust = workloadPolicy.extend({
   imageDigests: z.array(z.string().regex(/^sha256:[0-9a-f]{64}$/)).min(1),
-});
+  engineReleases: z.array(engineRelease).min(1).optional(),
+}).refine(value => !value.engineReleases || value.engineReleases.every(release => value.imageDigests.includes(release.imageDigest)) &&
+  new Set(value.engineReleases.map(release => release.imageDigest)).size === value.engineReleases.length, "Engine release image differs");
 export type WorkloadPolicy = { readonly version: number } & {
   readonly [K in Exclude<keyof z.infer<typeof workloadPolicy>, "version">]: readonly string[];
 };
-export type ProductionTrust = WorkloadPolicy & { readonly imageDigests: readonly string[] };
+type TrustExtensions = Omit<z.infer<typeof productionTrust>, keyof WorkloadPolicy>;
+export type ProductionTrust = WorkloadPolicy & { readonly [K in keyof TrustExtensions]: Readonly<TrustExtensions[K]> };
 
 export function validateWorkloadPolicy(value: unknown): WorkloadPolicy {
   return workloadPolicy.parse(value);

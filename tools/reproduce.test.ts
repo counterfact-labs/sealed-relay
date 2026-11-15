@@ -66,7 +66,7 @@ test("refuses ambiguous inventory names and duplicate entries", async () => {
 
 test("missing release metadata stops before installing dependencies or creating output", async () => {
   await fixture(async folder => {
-    const record = JSON.stringify({ schemaVersion: 1, relayVersion: "1.0.1", runtimeSha256: helloSha256, image: null });
+    const record = JSON.stringify({ schemaVersion: 1, relayVersion: "relay-1.1.0", childSha256: helloSha256, runtimeSha256: helloSha256, image: null });
     await writeFile(join(folder, "reproduction.json"), record);
     await writeFile(join(folder, "SHA256SUMS"), `${createHash("sha256").update(record).digest("hex")}  reproduction.json\n`);
     const output = join(tmpdir(), `${folder.split("/").at(-1)}-output`);
@@ -74,6 +74,19 @@ test("missing release metadata stops before installing dependencies or creating 
     await assert.rejects(lstat(output), { code: "ENOENT" });
     await assert.rejects(main(["--runtime-only", join(folder, "output")], folder), /outside this snapshot/);
     await assert.rejects(main(["--runtime-only", `${output},bad`], folder), /without commas/);
+  });
+});
+
+test("release metadata requires a version string before installing dependencies or creating output", async () => {
+  await fixture(async folder => {
+    const output = join(tmpdir(), `${folder.split("/").at(-1)}-output`);
+    for (const relayVersion of [undefined, null, 123, true, "", "bad/version"]) {
+      const record = JSON.stringify({ schemaVersion: 1, relayVersion, runtimeSha256: helloSha256, image: null });
+      await writeFile(join(folder, "reproduction.json"), record);
+      await writeFile(join(folder, "SHA256SUMS"), `${createHash("sha256").update(record).digest("hex")}  reproduction.json\n`);
+      await assert.rejects(main([folder, output], folder), /Invalid reproduction metadata/);
+      await assert.rejects(lstat(output), { code: "ENOENT" });
+    }
   });
 });
 
@@ -90,6 +103,21 @@ test("missing encrypted inputs stop before installing dependencies or creating o
   });
 });
 
+test("an analysis image requires its exact encrypted engine before installing dependencies", async () => {
+  await fixture(async folder => {
+    const record = JSON.stringify({ schemaVersion: 1, relayVersion: "relay-1.1.0", childSha256: helloSha256, runtimeSha256: helloSha256,
+      image: { config: { engine: {} }, payloadSha256: { "opt/counterfact/bundle/sealed.json": helloSha256,
+        "opt/counterfact/relay/model-credential.enc": helloSha256, "opt/counterfact/bundle/engine-sealed.json": helloSha256 } } });
+    await writeFile(join(folder, "reproduction.json"), record);
+    for (const name of ["sealed.json", "model-credential.enc"]) await writeFile(join(folder, name), "hello");
+    await writeFile(join(folder, "SHA256SUMS"), `${createHash("sha256").update(record).digest("hex")}  reproduction.json\n` +
+      ["sealed.json", "model-credential.enc"].map(name => `${helloSha256}  ${name}\n`).join(""));
+    const output = join(tmpdir(), `${folder.split("/").at(-1)}-output`);
+    await assert.rejects(main([folder, output], folder), /Exact release/);
+    await assert.rejects(lstat(output), { code: "ENOENT" });
+  });
+});
+
 test("a failed command identifies its directory and diagnostic rerun without echoing stderr", () => {
   assert.throws(() => runCommand(process.execPath,
     ["-e", "process.stderr.write(['local', 'detail'].join('-')); process.exit(1)"], tmpdir(), process.env), (error: Error) => {
@@ -99,5 +127,29 @@ test("a failed command identifies its directory and diagnostic rerun without ech
     assert.match(error.message, /Rerun the command there for diagnostics/);
     assert.ok(!error.message.includes("local-detail"));
     return true;
+  });
+});
+
+test("a failed command without an explicit directory reports its current directory", () => {
+  assert.throws(() => runCommand(process.execPath, ["-e", "process.exit(1)"], undefined, {}), (error: Error) => {
+    assert.ok(error.message.includes(`Working directory: ${process.cwd()}`));
+    assert.match(error.message, /Rerun the command there for diagnostics/);
+    return true;
+  });
+});
+
+test("runtime-only reproduction refuses missing or invalid analysis child hashes before tools or output", async () => {
+  await fixture(async folder => {
+    const output = join(tmpdir(), `${folder.split("/").at(-1)}-output`);
+    for (const relayVersion of ["1.0.1", "relay-1.1.0"]) {
+      for (const childSha256 of [undefined, null, "", "bad", 123]) {
+        const record = JSON.stringify({ schemaVersion: 1, relayVersion, runtimeSha256: helloSha256, childSha256,
+          image: relayVersion === "1.0.1" ? { config: { engine: {} } } : null });
+        await writeFile(join(folder, "reproduction.json"), record);
+        await writeFile(join(folder, "SHA256SUMS"), `${createHash("sha256").update(record).digest("hex")}  reproduction.json\n`);
+        await assert.rejects(main(["--runtime-only", output], folder), /Invalid analysis child hash/);
+        await assert.rejects(lstat(output), { code: "ENOENT" });
+      }
+    }
   });
 });

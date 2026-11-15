@@ -1,4 +1,6 @@
 /* global process */
+import { checkedChildHash } from "./reproduction-record.ts";
+import { reviewedWorkspaceAlias } from "./reviewed-workspace.ts";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { cp, lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -54,15 +56,15 @@ export function runCommand(program, commandArgs, cwd, env) {
 
 export async function bundleReproductionDriver(source, driver, esbuild) {
   const resolveDir = join(source, "scripts/relay/public");
-  // esbuild resolves stdin imports only from an existing directory. This empty directory preserves
-  // the driver's original relative imports without adding publication tooling to the source set.
+  // esbuild resolves stdin imports only from an existing directory. Preserve the driver's relative
+  // imports while requiring only the computed build sources in the snapshot.
   await mkdir(resolveDir, { recursive: true });
   const driverPath = join(source, ".public-reproduce.mjs");
   const environmentHash = hash(await readFile(join(source, "contract/runtime-environment.ts")));
   await esbuild.build({ stdin: { contents: driver, resolveDir, sourcefile: "reproduce-driver.ts", loader: "ts" },
     outfile: driverPath, bundle: true, platform: "node", target: "node24", format: "esm", packages: "external",
     define: { __RELAY_RUNTIME_ENVIRONMENT_SOURCE_SHA256__: JSON.stringify(environmentHash) },
-    alias: { "@counterfact-labs/analysis-core": join(source, "packages/core/src") }, logLevel: "silent" });
+    alias: reviewedWorkspaceAlias(source), logLevel: "silent" });
   return driverPath;
 }
 
@@ -73,14 +75,17 @@ export async function main(args, root = repository) {
   if (output === root || output.startsWith(root + sep) || /[,\r\n]/.test(output)) throw new Error("Use a new output directory outside this snapshot, without commas or line breaks");
   await verifySourceInventory(root);
   const record = await json(join(root, "reproduction.json"));
-  if (record.schemaVersion !== 1 || record.relayVersion !== "1.0.1" || !/^[0-9a-f]{64}$/.test(record.runtimeSha256))
+  if (record.schemaVersion !== 1 || typeof record.relayVersion !== "string" || !(/^[a-zA-Z0-9._-]+$/).test(record.relayVersion) || !/^[0-9a-f]{64}$/.test(record.runtimeSha256))
     throw new Error("Invalid reproduction metadata");
+  checkedChildHash(record);
   if (!runtimeOnly) {
-    if (!record.image) throw new Error("The 1.0.1 release image digest and encrypted input hashes are pending; see VERIFY.md. No install or build was started.");
-    for (const [name, payload] of [["sealed.json", "opt/counterfact/bundle/sealed.json"],
-      ["model-credential.enc", "opt/counterfact/relay/model-credential.enc"]]) {
+    if (!record.image) throw new Error("The release image digest and encrypted input hashes are pending; see VERIFY.md. No install or build was started.");
+    const encryptedInputs = [["sealed.json", "opt/counterfact/bundle/sealed.json"],
+      ["model-credential.enc", "opt/counterfact/relay/model-credential.enc"]];
+    if (record.image.config?.engine) encryptedInputs.push(["engine-sealed.json", "opt/counterfact/bundle/engine-sealed.json"]);
+    for (const [name, payload] of encryptedInputs) {
       try { await checkedFile(join(input, name), record.image.payloadSha256[payload]); }
-      catch { throw new Error("Exact release sealed.json and model-credential.enc are required; see VERIFY.md. No install or build was started."); }
+      catch { throw new Error("Exact release sealed.json and model-credential.enc are required, together with any pinned engine-sealed.json; see VERIFY.md. No install or build was started."); }
     }
   }
   if (process.versions.node !== record.nodeVersion) throw new Error(`Use Node ${record.nodeVersion}`);
@@ -105,8 +110,8 @@ export async function main(args, root = repository) {
   if (identity(results[0]) !== identity(results[1])) throw new Error("Independent builds differ");
   await writeFile(join(output, "verification.json"), JSON.stringify({ relayVersion: record.relayVersion,
     mode: runtimeOnly ? "runtime-only" : "image", results }, null, 2) + "\n");
-  process.stdout.write(runtimeOnly ? `Both runtime bundles match 1.0.1: ${results[0].runtimeSha256}\n`
-    : `Both images match 1.0.1: ${results[0].digest}\n`);
+  process.stdout.write(runtimeOnly ? `Both runtime bundles match ${record.relayVersion}: ${results[0].runtimeSha256}\n`
+    : `Both images match ${record.relayVersion}: ${results[0].digest}\n`);
 }
 
 if (process.argv[1] && pathToFileURL(resolve(process.argv[1])).href === import.meta.url) {
