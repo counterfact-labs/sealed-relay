@@ -2,6 +2,8 @@
 
 The analysis algorithm ships sealed and is the only part of the relay that is not open. The public source includes the relay runtime, attestation verifier, native confinement code, and image build code. The encrypted analysis engine is an input to image reproduction. Reproducing the image does not require decrypting the engine or obtaining a model API key.
 
+The image is built with the mount-only engine profile (`engineMountOnly: true` in the release configuration and build record), because the Confidential Space 260800 kernel does not provide Landlock. The analysis engine runs in its own mount namespace with a minimal read-only root, under a seccomp filter that allows only read-only file opens and refuses new mounts, namespaces, and program execution, and inside its own cgroup memory limit. The confinement code is public under `source/relay/native/`.
+
 ## Release identities
 
 | Item | Value |
@@ -10,7 +12,7 @@ The analysis algorithm ships sealed and is the only part of the relay that is no
 | Full public source commit | `05cb9bcf40956bf9fc7790608b89dc6c0a809e5c` |
 | Upstream source commit recorded by the export | `cf0726709100ff054688d6c3ad9a2993ed02060b` |
 | Relay version | `relay-1.1.0` |
-| Image digest, D | `sha256:434ea613683556e61cccedc1a350b0f61c41ad2620a6bc33c65a27408d54da28` |
+| Image digest, D | `sha256:407b717e91f0d001bbb614801dd06ada26c8fdeb2d10bdf07bb911636e5ef1f4` |
 | Image repository | `us-central1-docker.pkg.dev/hosted-web-504419/relay/runtime` |
 | Retained relay 1.0.1 image digest | `sha256:1d7a87dcb421afffba20a563e478801972b48fd9569bfb9377aac29e6b589e79` |
 | Signed bundle version | `2026-11-14.1` |
@@ -86,7 +88,7 @@ For this release, anyone can run the runtime check above against the public sour
 Obtain the exact release inputs from the image at D, without starting the container. The sealed bundle, sealed engine, and model credential file remain encrypted. The hash of the base64 credential file differs from the hash of its decoded ciphertext, which is `de1bafb9359eb273531b47901f44cc4ec74d359d975581c43cb835a739e4acd2`. No plaintext credential is needed for these steps.
 
 ```bash
-RELAY_IMAGE=us-central1-docker.pkg.dev/hosted-web-504419/relay/runtime@sha256:434ea613683556e61cccedc1a350b0f61c41ad2620a6bc33c65a27408d54da28
+RELAY_IMAGE=us-central1-docker.pkg.dev/hosted-web-504419/relay/runtime@sha256:407b717e91f0d001bbb614801dd06ada26c8fdeb2d10bdf07bb911636e5ef1f4
 docker pull --platform linux/amd64 "$RELAY_IMAGE"
 mkdir release-inputs
 RELAY_CONTAINER=$(docker create --platform linux/amd64 "$RELAY_IMAGE")
@@ -146,7 +148,7 @@ import hashlib
 import json
 import tarfile
 
-expected = 'sha256:434ea613683556e61cccedc1a350b0f61c41ad2620a6bc33c65a27408d54da28'
+expected = 'sha256:407b717e91f0d001bbb614801dd06ada26c8fdeb2d10bdf07bb911636e5ef1f4'
 for name in ('first', 'second'):
     with tarfile.open(name + '.tar') as archive:
         index = json.load(archive.extractfile('index.json'))
@@ -178,7 +180,7 @@ node customer-verify.mjs \
   --cli-root "$PWD/node_modules/@counterfact-labs/cli" \
   --trust-page https://raw.githubusercontent.com/counterfact-labs/sealed-relay/main/releases/v1.1.0/TRUST.md \
   --endpoint https://relay.counterfactlabs.com:8443 \
-  --digest sha256:434ea613683556e61cccedc1a350b0f61c41ad2620a6bc33c65a27408d54da28 \
+  --digest sha256:407b717e91f0d001bbb614801dd06ada26c8fdeb2d10bdf07bb911636e5ef1f4 \
   --output verification.json
 ```
 
