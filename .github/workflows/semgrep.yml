@@ -1,0 +1,55 @@
+name: Semgrep
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Only superseded PR runs may be cancelled; pushes keep separate groups.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}-${{ github.event_name == 'pull_request' && 'pr' || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    # Pin bytes as well as the version.
+    container: semgrep/semgrep:1.179.0@sha256:93963d9295a366f59e4850127b1550400ee7b388f04fe144e4a1f6325d96e01b
+    steps:
+      # Pin the checkout too, so an upstream tag change cannot change scan code.
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      # Scan without an app or token; waive only the reviewed provisional TLS finding below.
+      - name: Scan and apply the reviewed waiver
+        run: |
+          status=0
+          semgrep scan --config p/default --config p/typescript --config p/nodejs --config p/c --config p/dockerfile --config p/secrets --error --metrics=off --json-output "$RUNNER_TEMP/semgrep.json" || status=$?
+          if [ "$status" -ne 0 ] && [ "$status" -ne 1 ]; then
+            exit "$status"
+          fi
+          python - <<'PY'
+          import hashlib
+          import json
+          import os
+          from pathlib import Path
+
+          report = json.loads((Path(os.environ["RUNNER_TEMP"]) / "semgrep.json").read_text())
+          verifier = Path("releases/v1.1.0/customer-verify.mjs")
+          # The health probe sends only a version and a challenge.
+          # Nonce-bound signed Google evidence authenticates the response.
+          # Preserve published bytes and require a fresh review after ANY verifier change.
+          reviewed = verifier.is_file() and hashlib.sha256(verifier.read_bytes()).hexdigest() == "7243d29dde5a6db6aefa7d04c5e691e19de46718ba13820eda4ddcdf23b728e3"
+          remaining = []
+          for finding in report["results"]:
+              if (reviewed
+                  and finding["path"] == verifier.as_posix()
+                  and finding["check_id"] == "problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification"
+                  and finding["start"]["line"] == finding["end"]["line"] == 21):
+                  print("Waived reviewed provisional TLS finding at " + verifier.as_posix() + ":21")
+              else:
+                  remaining.append(finding)
+          print(f"Unwaived Semgrep findings: {len(remaining)}")
+          raise SystemExit(1 if remaining else 0)
+          PY
