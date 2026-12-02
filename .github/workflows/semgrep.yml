@@ -43,8 +43,9 @@ jobs:
           reviewed = verifier.is_file() and hashlib.sha256(verifier.read_bytes()).hexdigest() == "7243d29dde5a6db6aefa7d04c5e691e19de46718ba13820eda4ddcdf23b728e3"
           # Exact reviewed bundle bytes and dependency audit locations.
           # Any verifier or dependency change requires a fresh review.
-          bundle = Path("tools/customer-verify.mjs")
-          reviewed_bundle = bundle.is_file() and hashlib.sha256(bundle.read_bytes()).hexdigest() == "8ee12fd126ac8635264234299cb3024e5a81b71ac9391cc08617f048557d9600"
+          # The v1.1.1 trust page publishes the same reviewed bytes beside its policy.
+          reviewed_bundles = {path for path in ("tools/customer-verify.mjs", "releases/v1.1.1/customer-verify.mjs")
+              if Path(path).is_file() and hashlib.sha256(Path(path).read_bytes()).hexdigest() == "8ee12fd126ac8635264234299cb3024e5a81b71ac9391cc08617f048557d9600"}
           dependency_audit_spans = {(2004, 10, 2004, 50), (2012, 10, 2012, 122), (2031, 10, 2031, 117), (2046, 10, 2046, 35), (2055, 10, 2055, 45), (2063, 10, 2063, 56), (2068, 10, 2068, 34), (2080, 10, 2080, 64), (2083, 10, 2083, 50), (2456, 19, 2456, 118), (2474, 19, 2474, 62), (2492, 19, 2492, 62), (3787, 14, 3787, 86), (4485, 12, 4485, 133), (4507, 12, 4507, 172), (4575, 22, 4575, 70), (4603, 22, 4603, 74), (19233, 43, 19233, 69), (19286, 46, 19286, 65), (19307, 51, 19307, 64)}
           remaining = []
           for finding in report["results"]:
@@ -53,11 +54,10 @@ jobs:
                   and finding["check_id"] == "problem-based-packs.insecure-transport.js-node.bypass-tls-verification.bypass-tls-verification"
                   and finding["start"]["line"] == finding["end"]["line"] == 21):
                   print("Waived reviewed provisional TLS finding at " + verifier.as_posix() + ":21")
-              elif (reviewed_bundle
-                  and finding["path"] == bundle.as_posix()
+              elif (finding["path"] in reviewed_bundles
                   and finding["check_id"] == "javascript.lang.security.audit.detect-non-literal-regexp.detect-non-literal-regexp"
                   and (finding["start"]["line"], finding["start"]["col"], finding["end"]["line"], finding["end"]["col"]) in dependency_audit_spans):
-                  print("Waived reviewed dependency RegExp audit at " + bundle.as_posix() + ":" + str(finding["start"]["line"]))
+                  print("Waived reviewed dependency RegExp audit at " + finding["path"] + ":" + str(finding["start"]["line"]))
               else:
                   remaining.append(finding)
           print(f"Unwaived Semgrep findings: {len(remaining)}")
