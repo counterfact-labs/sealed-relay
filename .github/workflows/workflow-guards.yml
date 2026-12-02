@@ -1,0 +1,26 @@
+name: Workflow guards
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  workflow-guards:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Set up Node for workflow guard tests
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          # Track Node 24 patch releases for native TypeScript test support.
+          node-version: '24'
+      - name: Test Claude review guards
+        run: node --test .github/workflows/claude-code-review.test.ts
+      - name: Verify source checksums
+        run: sha256sum --strict -c SHA256SUMS
