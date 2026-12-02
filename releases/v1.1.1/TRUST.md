@@ -83,7 +83,7 @@ node --test relay-source/tools/reproduce.test.ts
 node relay-source/tools/reproduce.mjs --runtime-only "$PWD/runtime-check"
 ```
 
-For this release, anyone can run the runtime check above against the public source. The full image rebuild below also needs the encrypted release inputs from the image at D, and the image repository does not yet allow anonymous downloads. Counterfact will publish those encrypted inputs after the 1.1 launch. Until then, customers verify the running relay through attestation, as described below, which proves that it runs the image at D published with this source tag.
+For this release, anyone can run the runtime check above against the public source. The full image rebuild below also needs the encrypted release inputs from the image at D, and the image repository does not yet allow anonymous downloads. Counterfact has not yet published those encrypted inputs. Until it does, customers verify the running relay through attestation, as described below, which proves that it runs the image at D published with this source tag.
 
 Obtain the exact release inputs from the image at D, without starting the container. The sealed bundle, sealed engine, and model credential file remain encrypted. The hash of the base64 credential file differs from the hash of its decoded ciphertext, which is `17740dbf93d010a5cb45562adb2486d10a74b858cd64848d58b6316bd7384497`. No plaintext credential is needed for these steps.
 
