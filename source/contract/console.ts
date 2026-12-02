@@ -138,3 +138,6 @@ export const localFindingsPayloadSchema = z.unknown().refine(value => {
   } catch { return false; }
 }).pipe(payload);
 export type LocalFindingsPayload = z.infer<typeof localFindingsPayloadSchema>;
+
+// Resending requires the original reservation; ordinary intake keeps its strict shape.
+export const localFindingsResendPayloadSchema = payload.safeExtend({ reservationId: uuid, lateResend: z.literal(true) });

@@ -11,9 +11,8 @@ import { validateWorkloadPolicy } from "../gatekeeper/trust/policy.ts";
 
 import { createAnswerDelivery, dispatchRelayDelivery, type PreparedRelayAnswer, type DeliveryIdentity, type RelayDeliveryLifetime } from "./delivery";
 import { createAnalysisDelivery } from "./analysis-delivery";
+import { createAnalysisChannel } from "./analysis-channel";
 import type { AnalysisIdentity } from "../gatekeeper/analysis";
-import type { AnalysisSession } from "@counterfact-labs/analysis-core/contracts/relay-analysis";
-import type { RelayPlan } from "../contract/console";
 import type { AnalysisChannelRuntime } from "./production-runtime-types";
 export type { PreparedRelayAnswer } from "./delivery";
 
@@ -43,13 +42,14 @@ export function createRelayChannel(socket: TLSSocket, options: ProductionChannel
   let lifetime: RelayDeliveryLifetime | undefined;
   const delivery = createAnswerDelivery({ connectionId, now: nowMs, reportDelivery: options.reportDelivery, reportUndelivered: options.reportUndelivered });
   let analysis: ReturnType<typeof createAnalysisDelivery> | undefined;
-  let session: AnalysisSession<RelayPlan> | undefined;
+  const analysisChannel = createAnalysisChannel({ runtime: options.analysis,
+    binding: () => ({ connectionId, delivery, lifetime: lifetime!, valid }) });
   let perCall = false, captureSelected = false, disabledProbeSelected = false;
   let timer: NodeJS.Timeout | undefined;
   const close = () => {
     if (closed) return;
     closed = true;
-    void session?.close().catch(() => {});
+    void analysisChannel.close().catch(() => {});
     void analysis?.close().catch(() => {});
     void delivery.abandon().catch(() => {});
     clearTimeout(timer);
@@ -96,7 +96,7 @@ export function createRelayChannel(socket: TLSSocket, options: ProductionChannel
       valid();
       if (captureSelected) throw new Error();
       if (path === DISABLED_PROBE_RECEIPTS_PATH) {
-        if (!options.disabledProbeReceipts || perCall || analysis || session || delivery.hasPending()) throw new Error();
+        if (!options.disabledProbeReceipts || perCall || analysis || analysisChannel.hasSession() || delivery.hasPending()) throw new Error();
         disabledProbeSelected = true;
         const body = await options.disabledProbeReceipts(disabledProbeReceiptRequest.parse(input));
         valid();
@@ -104,32 +104,18 @@ export function createRelayChannel(socket: TLSSocket, options: ProductionChannel
       }
       if (disabledProbeSelected) throw new Error();
       if (path === "/capture/dispatch") {
-        if (!options.captureDispatch || perCall || analysis || session || delivery.hasPending()) throw new Error();
+        if (!options.captureDispatch || perCall || analysis || analysisChannel.hasSession() || delivery.hasPending()) throw new Error();
         captureSelected = true;
         const body = await options.captureDispatch(captureDispatchRequest.parse(input), connectionId, valid);
         valid();
         return { status: 200, body };
       }
       if (path.startsWith("/analysis/")) {
-        const runtime = options.analysis;
-        if (!runtime || perCall || analysis) throw new Error();
-        let body: unknown;
-        if (path === "/analysis/start") {
-          if (session || delivery.hasPending()) throw new Error();
-          session = runtime.create({ connectionId, delivery, lifetime: lifetime!, valid });
-          body = await session.start(runtime.schemas.start.parse(input));
-        } else if (path === "/analysis/advance" && session) {
-          body = await session.advance(runtime.schemas.advance.parse(input));
-        } else if (cancelling && session) {
-          const identity = runtime.schemas.cancel.parse(input);
-          await session.cancel(identity);
-          body = runtime.schemas.cancelled.parse({ ...identity, type: "cancelled" });
-        } else throw new Error();
-        valid();
-        return { status: 200, body: runtime.schemas.response.parse(body) };
+        if (perCall || analysis) throw new Error();
+        return await analysisChannel.dispatch(path, input);
       }
       if (path === "/relay") {
-        if (analysis || session) throw new Error();
+        if (analysis || analysisChannel.hasSession()) throw new Error();
         perCall = true;
       }
       return await dispatchRelayDelivery(path, input, { connectionId, delivery, execute: options.execute, valid, lifetime });
@@ -140,7 +126,7 @@ export function createRelayChannel(socket: TLSSocket, options: ProductionChannel
   }
   return { dispatch, close, isAuthenticated, analysisDelivery(identity: AnalysisIdentity) {
     valid();
-    if (disabledProbeSelected || analysis || session || delivery.hasPending()) throw new Error("Invalid relay connection state");
+    if (disabledProbeSelected || analysis || analysisChannel.hasSession() || delivery.hasPending()) throw new Error("Invalid relay connection state");
     analysis = createAnalysisDelivery({ identity, delivery,
       onPending: deadlineMs => expireAt(Math.min(expires * 1000, deadlineMs)) });
     return analysis;

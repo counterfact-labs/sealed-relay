@@ -14,17 +14,19 @@ import { generateTlsCredentials } from "./tls.ts";
 import { validateWorkloadPolicy } from "../gatekeeper/trust/policy.ts";
 import { createConnectionAdmission } from "./connection-admission.ts";
 import { ANALYSIS_DATA_FRAME_BYTES } from "@counterfact-labs/analysis-core/contracts/relay-analysis";
+import { relayExportedKeyMaterial } from "../transport/tls-exporter.ts";
 
 export type { ProductionChannelOptions } from "./channel.ts";
 
 export const DEFAULT_MAX_BODY_BYTES = RELAY_MAX_FRAME_BYTES;
 export type ServerOptions = {
   developmentDelivery?: boolean;
+  developmentAnalysis?: (runtime: ReturnType<typeof createRelayRuntime>) => NonNullable<ProductionChannelOptions["analysis"]>;
   tls?: { key: string | Buffer; cert: string | Buffer };
   handle?: HandleOptions;
   issueAttestation?: DevIssuer;
   production?: ProductionChannelOptions;
-  health?: (input: unknown) => Promise<RelayHealthResponse>;
+  health?: (input: unknown, exportedKeyMaterial?: Uint8Array) => Promise<RelayHealthResponse>;
   maxBodyBytes?: number;
   now?: () => number;
 };
@@ -54,7 +56,7 @@ export function createRelayServer(options: ServerOptions): Server {
   const developmentConnections = new WeakMap<Socket, string>();
   try {
     if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) throw new Error();
-    if (options.production ? options.tls || options.handle || options.issueAttestation : !options.tls || !options.handle || !options.issueAttestation) throw new Error();
+    if (options.production ? options.tls || options.handle || options.issueAttestation || options.developmentAnalysis : !options.tls || !options.handle || !options.issueAttestation) throw new Error();
     if (options.production) production = { ...options.production, workloadPolicy: validateWorkloadPolicy(options.production.workloadPolicy) };
     const tls = options.production ? generateTlsCredentials() : options.tls!;
     const certificate = new X509Certificate(tls.cert);
@@ -67,7 +69,8 @@ export function createRelayServer(options: ServerOptions): Server {
   }
   if (!production && options.developmentDelivery) {
     const runtime = createRelayRuntime(options.handle!);
-    server.on("secureConnection", socket => { developmentChannels.set(socket, createDevelopmentChannel(socket, runtime)); });
+    const analysis = options.developmentAnalysis?.(runtime);
+    server.on("secureConnection", socket => { developmentChannels.set(socket, createDevelopmentChannel(socket, runtime, analysis)); });
     server.once("close", () => { runtime.close(); });
   }
   if (production) {
@@ -120,10 +123,11 @@ export function createRelayServer(options: ServerOptions): Server {
       }
       if (options.developmentDelivery && !isHealth && request.url !== "/attestation") {
         const channel = developmentChannels.get(request.socket as TLSSocket);
-        if (!channel || request.method !== "POST" || !["/relay", "/delivery"].includes(request.url ?? "")) {
+        if (!channel || request.method !== "POST" || !["/relay", "/delivery", "/analysis/start", "/analysis/advance", "/analysis/cancel"].includes(request.url ?? "")) {
           request.socket.destroy(); return;
         }
-        const input = await readJsonBody(request, request.url === "/delivery" ? 1024 : maxBytes);
+        const cap = request.url!.startsWith("/analysis/") ? Math.min(maxBytes, ANALYSIS_DATA_FRAME_BYTES) : request.url === "/delivery" ? 1024 : maxBytes;
+        const input = await readJsonBody(request, cap);
         const result = await channel.dispatch(request.url!, input);
         send(response, result.status, JSON.stringify(result.body), "application/json; charset=utf-8", options.now);
         return;
@@ -145,7 +149,8 @@ export function createRelayServer(options: ServerOptions): Server {
         const parsed = relayHealthRequest.safeParse(input);
         if (!parsed.success) { refuse(400, "bad_request"); return; }
         if (!options.health) { refuse(503, "model_failed"); return; }
-        const body = relayHealthResponse.parse(await options.health(parsed.data));
+        const exporter = parsed.data.channelBound ? relayExportedKeyMaterial(request.socket as TLSSocket) : undefined;
+        const body = relayHealthResponse.parse(await options.health(parsed.data, exporter));
         send(response, body.ok ? 200 : body.code === "bad_request" ? 400 : 503,
           JSON.stringify(body), "application/json; charset=utf-8", options.now);
         return;

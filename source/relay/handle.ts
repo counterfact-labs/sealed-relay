@@ -11,6 +11,7 @@ import { promptCacheSettings } from "../adapters/prompt-cache";
 import type { Llm, StructuredCall, UsageSink as ModelUsageSink } from "@counterfact-labs/analysis-core/llm/types";
 import type { JobSettings } from "@counterfact-labs/analysis-core/settings";
 import type { Reservations, DeliveryReport, UsageReport } from "./reservations";
+import { ReservationError } from "./reservations";
 import { validateBundlePolicy, validateCallPolicy } from "./call-policy";
 import { renderModelRequest, runAttempt } from "./attempt";
 import { createCallAdmission } from "./call-admission";
@@ -172,7 +173,12 @@ export function createRelayRuntime(options: HandleOptions) {
         if (authorization.clientId !== owner || authorization.model !== request.model || authorization.role !== role || Date.parse(authorization.deadline) <= now() ||
           accepted.maxOutputTokens !== counts.maxOutputTokens || accepted.maxInputTokens !== counts.inputTokens || accepted.maxInputBytes !== counts.inputBytes ||
           attempts.has(authorization.attemptId)) throw new Error();
-      } catch { return refuse("reservation"); }
+      } catch (error) {
+        const code = error instanceof ReservationError && error.reason === "refused" ? "call_authorization_refused" : "call_authorization_error";
+        process.stderr.write(`${JSON.stringify({ code, routeId: call.route,
+          templateId: request.template, answerFormatId: request.answerFormat })}\n`);
+        return refuse("reservation");
+      }
       // Other clients can finish authorization while this call is waiting; recheck the global attempt ceiling.
       if (attempts.size >= globalTrackedLimit || quotaFull(owner, request.reservationId, key)) {
         // Authorization already reserved spend. Retain its identity until the unpaid receipt is durable.

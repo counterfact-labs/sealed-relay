@@ -1,12 +1,12 @@
 {
   "name": "@counterfact-labs/cli",
-  "version": "0.3.0",
+  "version": "0.3.3",
   "type": "module",
   "engines": {
     "node": ">=22"
   },
   "dependencies": {
-    "zod": "4.6.5",
+    "zod": "4.6.6",
     "asn1js": "3.0.6",
     "pkijs": "3.2.5"
   },
@@ -18,7 +18,7 @@
     "js-yaml": "4.3.2",
     "tsx": "4.23.15",
     "typescript": "6.0.3",
-    "typescript-eslint": "8.64.0",
+    "typescript-eslint": "8.73.0",
     "@counterfact-labs/analysis-core": "0.8.3",
     "@counterfact-labs/setup-pings": "0.1.0",
     "@anthropic-ai/sdk": "0.128.0"

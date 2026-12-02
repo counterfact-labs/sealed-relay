@@ -138,6 +138,8 @@ export const RELAY_HEALTH_MAX_REQUEST_BYTES = 1024;
 export const relayHealthRequest = z.object({
   version: z.literal(RELAY_HEALTH_VERSION),
   challenge: hexChallenge,
+  /** Requests a fourth signed nonce derived by the server from this request's TLS socket. */
+  channelBound: z.literal(true).optional(),
 }).strict();
 export type RelayHealthRequest = z.infer<typeof relayHealthRequest>;
 

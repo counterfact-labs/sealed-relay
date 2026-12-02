@@ -16,7 +16,7 @@ export type Reservations = {
   reportDelivery(input: DeliveryReport): Promise<DeliveryReceipt>;
 };
 export class ReservationError extends Error {
-  constructor() { super("Reservation service unavailable"); this.name = "ReservationError"; }
+  constructor(readonly reason: "refused" | "unavailable" = "unavailable") { super("Reservation service unavailable"); this.name = "ReservationError"; }
 }
 
 /** Inject the fixed-destination transport and the workload's billing-audience evidence issuer. */
@@ -56,7 +56,8 @@ export function createReservations(options: {
     },
     async authorizeCall(input) {
       // An uncertain authorization never permits provider work or a new authorization identity.
-      try { return callAuthorization.parse(await send(input)); } catch { throw new ReservationError(); }
+      try { return callAuthorization.parse(await send(input)); }
+      catch (error) { throw error instanceof ReservationError ? error : new ReservationError(); }
     },
     reportUsage: receipt,
     reportDelivery: receipt,

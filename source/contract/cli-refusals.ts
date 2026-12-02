@@ -3,6 +3,7 @@ import { countForm } from "@counterfact-labs/analysis-core/wording";
 import { cliApiMessages } from "./cli-api-messages.js";
 import { emailSignInMessages } from "./email-sign-in-messages.js";
 import { ANALYSIS_TOO_LARGE_MESSAGE, INVALID_SELECTION_MESSAGE } from "./scope-choice.js";
+import { runningAsPlugin } from "./plugin-runtime.js";
 
 export const START_FAILURE_MESSAGE = "This couldn't start. Try again.";
 
@@ -92,12 +93,24 @@ export const SIGN_IN_EXPIRED_MESSAGE = "Your sign-in has expired. Run counterfac
 export const FOLDER_BUSY_MESSAGE = "Another analysis is running on this folder. Try again when it finishes.";
 export const CHECK_CONFLICT_MESSAGE = "Saved results from an earlier run don't match this analysis. Start a new analysis.";
 export const UNSAVED_RESULTS_MESSAGE = "The analysis ended before its results were saved. Start a new analysis.";
-export const PENDING_RESULTS_MESSAGE = "Your results are kept on this computer. Run the same command on the same folder again to save them at no extra charge.";
+export const RETAINED_RESULTS_MESSAGE = "Your results are kept on this computer.";
+export const PENDING_RESULTS_MESSAGE = `${RETAINED_RESULTS_MESSAGE} Run the same command on the same folder again to save them at no extra charge.`;
+const lateResendResultsMessage = "Your results are kept on this computer. Your next analysis in this folder sends them to Counterfact first. If Counterfact saves them, they cost the normal price; a free analysis stays free.";
+
+export function keptResultsMessage(kind: "pending" | "retained", lateResend = false, settlement?: string): string {
+  if (lateResend && settlement === "charged") return PENDING_RESULTS_MESSAGE;
+  if (lateResend && settlement === "released") return lateResendResultsMessage;
+  return kind === "pending" ? PENDING_RESULTS_MESSAGE : RETAINED_RESULTS_MESSAGE;
+}
 
 export const RESULTS_TOO_LARGE_MESSAGE = "The results were too large to save. Try again.";
 export const COMMITTED_FILES_MESSAGE = "Counterfact analyzes the committed version of the agent's files. Commit your changes, then try again.";
-const unsupportedVersion = "This version of Counterfact can't run analyses. Update it: npm install -g @counterfact-labs/cli@latest.";
-const updateCli = "Update Counterfact: run npm install -g @counterfact-labs/cli@latest.\n\n"
+const unsupportedCliVersion = "This version of Counterfact can't run analyses. Update it: npm install -g @counterfact-labs/cli@latest.";
+const updatePlugin = "Update the Counterfact plugin: run `claude plugin update counterfact@counterfact-labs`, then restart Claude Code. If analyses are still refused, restart Claude Code once more.";
+const unsupportedPluginVersion = `This version of Counterfact can't run analyses. ${updatePlugin}`;
+const plugin = runningAsPlugin();
+const unsupportedVersion = plugin ? unsupportedPluginVersion : unsupportedCliVersion;
+const updateCli = plugin ? updatePlugin : "Update Counterfact: run npm install -g @counterfact-labs/cli@latest.\n\n"
   + "Claude Code plugin users: run claude plugin update counterfact@counterfact-labs, then restart Claude Code. "
   + "/reload-plugins does not restart the running Counterfact server.";
 // The console separates over-limit costs from version or route mismatches, so each code gets its own recovery guidance.
@@ -166,7 +179,8 @@ const otherReasons = {
   cancelled: "cancelled",
 } as const;
 const messageReasons = {
-  [cliRefusals.release_unavailable]: "release_unavailable",
+  [unsupportedCliVersion]: "release_unavailable",
+  [unsupportedPluginVersion]: "release_unavailable",
   [cliApiMessages.invalid_response]: "invalid_response",
   [emailSignInMessages.browser_sign_in_pending]: "browser_sign_in_pending",
   [emailSignInMessages.cancelled]: "cancelled",
@@ -176,8 +190,9 @@ const reasonValues = [
   ...Object.keys(localRefusals) as (keyof typeof localRefusals)[],
   ...Object.values(otherReasons), ...Object.values(messageReasons),
   "console_unreachable", "invalid_console_url", "relay_unreachable", "relay_closed", "relay_local_closed", "results_not_saved",
-  "results_saved_report_failed", "results_pending", "results_discarded",
+  "results_saved_report_failed", "results_pending", "results_discarded", "results_kept",
   "folder_busy", "completion_settings_mismatch",
+  "no_agent", "choose_agent", "choose_scope",
   "relay_frame_too_large", "model_answer_invalid", "relay_protocol_invalid",
 ] as const;
 export const FAILURE_REASONS = [...new Set(reasonValues)];

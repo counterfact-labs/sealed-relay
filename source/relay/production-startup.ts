@@ -166,7 +166,7 @@ export function createStartup<Resource extends StartupResource | undefined>(inpu
             if (!isReady()) throw new Error("Confined analysis unavailable");
             return runtime!.analysis!.create(binding);
           } } } : {}) },
-        health: input => isReady() ? health(input) : Promise.resolve({ version: RELAY_HEALTH_VERSION, ok: false, code: "unavailable" }),
+        health: (input, exporter) => isReady() ? health(input, exporter) : Promise.resolve({ version: RELAY_HEALTH_VERSION, ok: false, code: "unavailable" }),
       });
       await (dependencies.listen ?? listen)(server, config.port);
       if (closed || unhealthy) throw new Error();

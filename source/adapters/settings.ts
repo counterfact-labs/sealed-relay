@@ -16,6 +16,17 @@ export function releaseRunSettings(settings: JobSettings, options: { wholeAnalys
   return Object.freeze({ ...settings, ...(cost === undefined ? {} : { CF_COST_FINDINGS: cost }) });
 }
 
+/** A console release admits one template and format per route; experiments require a separately published release. */
+export function relayAnalysisCallSettings(settings: JobSettings): JobSettings {
+  return Object.freeze({ ...settings,
+    // Bundle capabilities do not prove that the console's signed release admits these extra routes.
+    CF_FINDING_HEADLINES: "0", CF_AUTO_SPLIT: "0",
+    CF_FINDING_QUALITY: "0", CF_FIX_EXPECTED_OUTCOME: "1", CF_UNTRUSTED_CONTENT_CHECK: "1",
+    CF_FINDING_BETTER_AS_CODE: "0", CF_FINDING_AUDIENCE: "0", CF_NOT_ACTIVE_GROUP: "0",
+    CF_FIX_RULE_REUSE: "1", CF_SOURCE_NOTES_VALID: "0",
+  });
+}
+
 // Local startup and retention checks share this profile; snapshots never fill it implicitly.
 export const importerCoverageDefaults = Object.freeze({
   CF_IMPORT_COVERAGE: "1", CF_IMPORT_LAYOUTS: "1", CF_IMPORT_FRAMEWORK_GRAPH: "1", CF_IMPORT_MANIFEST: "1", CF_IMPORT_SCOPED_SCAN: "1",
@@ -42,13 +53,20 @@ export function readSelectionSettings(env: JobSettings = process.env, options: {
 
 export function readTransportSettings(env: JobSettings = process.env) {
   return Object.freeze({ CF_LOCAL_RELAY: env.CF_LOCAL_RELAY, CF_RELAY_DEV: env.CF_RELAY_DEV, ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
-    ...Object.fromEntries(["CF_FILES_PREVIEW", "CF_CLI_TRANSPORT_ERRORS", "CF_LOCAL_RESULTS_RETRY", "CF_RELAY_URL", "CF_CONSOLE_URL", "CF_CONSOLE_TOKEN", "CF_RELAY_DEV_TRUST", "CF_RELAY_DEV_BUNDLE", "CF_RELAY_DEV_RELEASE"].filter(key => env[key] !== undefined).map(key => [key, env[key]])) }) as
+    CF_LATE_RESEND: lateResendEnabled(env) ? "1" : "0",
+    ...Object.fromEntries(["CF_LOCAL_RESULTS_KEEP", "CF_FILES_PREVIEW", "CF_CLI_TRANSPORT_ERRORS", "CF_LOCAL_RESULTS_RETRY", "CF_RELAY_URL", "CF_CONSOLE_URL", "CF_CONSOLE_TOKEN", "CF_RELAY_DEV_TRUST", "CF_RELAY_DEV_BUNDLE", "CF_RELAY_DEV_RELEASE"].filter(key => env[key] !== undefined).map(key => [key, env[key]])) }) as
     Readonly<{ CF_FILES_PREVIEW?: string; CF_LOCAL_RELAY?: string; CF_RELAY_DEV?: string; ANTHROPIC_API_KEY?: string; CF_RELAY_URL?: string;
-      CF_CONSOLE_URL?: string; CF_CONSOLE_TOKEN?: string; CF_LOCAL_RESULTS_RETRY?: string; CF_CLI_TRANSPORT_ERRORS?: string;
+      CF_CONSOLE_URL?: string; CF_CONSOLE_TOKEN?: string; CF_LATE_RESEND?: string; CF_LOCAL_RESULTS_KEEP?: string; CF_LOCAL_RESULTS_RETRY?: string; CF_CLI_TRANSPORT_ERRORS?: string;
       CF_RELAY_DEV_TRUST?: string; CF_RELAY_DEV_BUNDLE?: string; CF_RELAY_DEV_RELEASE?: string }>;
 }
 
 export type TransportSettings = Readonly<Partial<ReturnType<typeof readTransportSettings>>>;
+
+export function lateResendEnabled(settings: JobSettings): boolean {
+  const value = settings.CF_LATE_RESEND;
+  if (value !== undefined && value !== "0" && value !== "1") throw new Error("CF_LATE_RESEND must be 0 or 1.");
+  return value !== "0";
+}
 
 export function readSkippedFilesSetting(value: string | undefined): "0" | "1" {
   const choice = value ?? "1";
