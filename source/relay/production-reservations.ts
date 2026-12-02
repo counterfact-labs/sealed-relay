@@ -23,9 +23,16 @@ export function createProductionReservations(dependencies: ProductionReservation
           "content-length": Buffer.byteLength(payload), "accept-encoding": "identity" },
       }, receive), { maxBytes: 64 * 1024, timeoutMs: 5000, requestBody: payload,
         validate(response) {
-          if (response.statusCode !== 200 || !/^application\/json(?:\s*;|$)/i.test(response.headers["content-type"] ?? "")) throw new Error();
+          if (!/^application\/json(?:\s*;|$)/i.test(response.headers["content-type"] ?? "")) throw new Error();
         } });
-      return JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(result.body));
-    } catch { throw new ReservationError(); }
+      const status = result.response.statusCode ?? 0;
+      const response: unknown = JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(result.body));
+      if (status !== 200) {
+        const refused = status >= 400 && status < 500 || status === 503 && response !== null && typeof response === "object"
+          && "code" in response && response.code === "valid_call_refused";
+        throw new ReservationError(refused ? "refused" : "unavailable");
+      }
+      return response;
+    } catch (error) { throw error instanceof ReservationError ? error : new ReservationError(); }
   } });
 }

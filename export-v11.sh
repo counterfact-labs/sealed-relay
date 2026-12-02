@@ -1,11 +1,18 @@
 #!/usr/bin/env bash
 # Export an immutable commit; install and build only in a private temporary archive.
+# The legacy filename is retained; the canonical publisher supplies the release version.
 set -euo pipefail
 if [[ $# -lt 1 || $# -gt 2 ]]; then
   echo 'Usage: ./export-v11.sh /path/to/counterfact-local [commit-or-ref]' >&2
   exit 2
 fi
 destination=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
+for leftover in "$destination"/.relay-export-*; do
+  if [[ -e "$leftover" || -L "$leftover" ]]; then
+    echo 'A previous export transaction remains; recover it before exporting again.' >&2
+    exit 2
+  fi
+done
 source_repo=$(cd -- "$1" && pwd -P)
 if [[ "$source_repo" == "$destination" || "$source_repo" == "$destination/"* || "$destination" == "$source_repo/"* ]]; then
   echo 'Source and destination must be separate checkouts.' >&2
@@ -85,12 +92,15 @@ const [work,destination]=process.argv.slice(2),root=join(work,'public');
 const audit=JSON.parse(await readFile(join(work,'closure-audit.json'),'utf8'));
 const record=JSON.parse(await readFile(join(root,'reproduction.json'),'utf8'));
 // relayVersion is already read from production-release.ts by the canonical publisher.
+const version=/^relay-(\d+\.\d+\.\d+)$/.exec(record.relayVersion)?.[1];
+if(!version) throw Error('Expected a canonical relay release version');
 record.sourceCommit=audit.sourceCommit; record.sourceEpoch=audit.sourceEpoch;
 await writeFile(join(root,'reproduction.json'),JSON.stringify(record,null,2)+'\n');
+// Only older sources need this replacement; current publishers already use the release version.
 // Historical release fixtures in reproduce.test.ts must retain their original versions.
 for(const name of ['tools/reproduce.mjs','tools/reproduce-driver.ts']){
   const path=join(root,name),text=await readFile(path,'utf8');
-  await writeFile(path,text.replaceAll('1.0.1','1.1.0'));
+  await writeFile(path,text.replaceAll('1.0.1',version));
 }
 // Keep the standalone driver aligned with buildImage's engine staging and inventory.
 const driverPath=join(root,'tools/reproduce-driver.ts');
@@ -118,10 +128,20 @@ if(!tool.includes('["engine-sealed.json",')){
   await writeFile(toolPath,tool);
 }
 await cp(join(destination,'export-v11.sh'),join(root,'export-v11.sh'));
-await cp(join(destination,'REPRODUCE.md'),join(root,'REPRODUCE.md'));
+const guide=(await readFile(join(destination,'REPRODUCE.md'),'utf8'))
+  .replace(/^# Reproduce relay \d+\.\d+\.\d+$/m,`# Reproduce relay ${version}`)
+  .replace(/(git archive )v\d+\.\d+\.\d+\b/g,`$1v${version}`)
+  .replace(/(intended for `)v\d+\.\d+\.\d+`/g,`$1v${version}\``);
+await writeFile(join(root,'REPRODUCE.md'),guide);
+// Preserve published history and repository scan policy before inventorying the export.
+for(const name of ['releases','.github','.gitleaksignore']){
+  const path=join(destination,name);
+  try { await lstat(path); } catch(error) { if(error.code==='ENOENT') continue; throw error; }
+  await cp(path,join(root,name),{recursive:true,errorOnExist:true,force:false});
+}
 await writeFile(join(root,'tools/source-closure.json'),JSON.stringify(audit,null,2)+'\n');
-await writeFile(join(root,'README.md'),'# Counterfact relay 1.1.0 source\n\nThe runtime import closure and reproduction build owners are in `source/`.\nAnalysis algorithms and instructions are supplied only in the sealed release inputs.\nThe root and core package manifests are trimmed for a locked install; their scripts and private exports are omitted.\nSee [REPRODUCE.md](REPRODUCE.md) for runtime, image and attestation checks, and [NOTICE.md](NOTICE.md) for attribution.\n');
-await writeFile(join(root,'VERIFY.md'),'# Verify relay 1.1.0\n\nSee [REPRODUCE.md](REPRODUCE.md). `reproduction.json` pins the runtime and records the upstream commit. Image metadata and encrypted release inputs are supplied during release preparation.\n');
+await writeFile(join(root,'README.md'),`# Counterfact relay ${version} source\n\nThe runtime import closure and reproduction build owners are in \`source/\`.\nAnalysis algorithms and instructions are supplied only in the sealed release inputs.\nThe root and core package manifests are trimmed for a locked install; their scripts and private exports are omitted.\nSee [REPRODUCE.md](REPRODUCE.md) for runtime, image and attestation checks, and [NOTICE.md](NOTICE.md) for attribution.\n`);
+await writeFile(join(root,'VERIFY.md'),`# Verify relay ${version}\n\nSee [REPRODUCE.md](REPRODUCE.md). \`reproduction.json\` pins the runtime and records the upstream commit. Image metadata and encrypted release inputs are supplied during release preparation.\n`);
 await writeFile(join(root,'REPORT.md'),`# Public relay source export\n\nUpstream commit: ${audit.sourceCommit}.\nRuntime closure: ${audit.runtime.length} first-party files. Build closure: ${audit.build.length} files. Combined source set including explicit build roots: ${audit.files.length} files.\n\nThe exporter requires two independent standalone runtime rebuilds to match the upstream runtime byte for byte before replacing this tree. The image digest and exact release ciphertext inputs remain release-preparation inputs; no complete image reproduction is claimed by this export.\n`);
 const files=[];
 async function walk(folder,prefix=''){
@@ -155,23 +175,35 @@ cmp "$export_work/upstream-runtime.mjs" "$export_work/rebuild/second-context/run
 # Never replace the destination before both standalone builds have passed.
 python3 - "$destination" "$export_work" <<'PY'
 from pathlib import Path
-import sys,tarfile
+import sys,tarfile,shutil,tempfile,subprocess
 import os,signal
 root,work=map(Path,sys.argv[1:])
-if root.stat().st_dev != work.stat().st_dev:
-    raise RuntimeError('Set TMPDIR to a writable directory on the destination filesystem; no destination files were changed')
-original=[path for path in root.iterdir() if path.name!='.git']
-incoming=list((work/'public').iterdir())
-if any(path.name=='.git' for path in incoming):
-    raise RuntimeError('Export must not contain Git metadata')
+# Re-check after the builds in case another transaction appeared while they ran.
+if any(root.glob('.relay-export-*')):
+    raise RuntimeError('A previous export transaction remains; recover it before exporting again')
+# Preserve Git metadata and fully ignored top-level entries using Git's own rules.
+ignored=subprocess.check_output(['git','-C',str(root),'ls-files','--others','--ignored','--exclude-standard','--directory','-z'])
+local={'.git'}
+for entry in ignored.split(b'\0'):
+    name=os.fsdecode(entry).rstrip('/')
+    if name and '/' not in name: local.add(name)
+original=[path for path in root.iterdir() if path.name not in local]
+if any(path.name in local for path in (work/'public').iterdir()):
+    raise RuntimeError('Export must not contain local-only entries')
 with tarfile.open(work/'previous-public-tree.tar.gz','w:gz') as archive:
     for path in original: archive.add(path,arcname=path.name)
-backup=work/'previous-tree'
-backup.mkdir()
+# Bind mounts can reject cross-mount renames even when st_dev is equal.
+# Only verified publication files enter this transaction; builds stay outside both checkouts.
+transaction=Path(tempfile.mkdtemp(prefix='.relay-export-',dir=root))
+incoming=[]
+backup=transaction/'previous-tree'
 def interrupted(signum,frame):
     raise InterruptedError('Export replacement interrupted')
 signal.signal(signal.SIGTERM,interrupted)
 try:
+    shutil.copytree(work/'public',transaction/'incoming')
+    incoming=list((transaction/'incoming').iterdir())
+    backup.mkdir()
     for path in original: path.rename(backup/path.name)
     for path in incoming: path.rename(root/path.name)
 except BaseException:
@@ -184,8 +216,11 @@ except BaseException:
     for path in original:
         saved=backup/path.name
         if os.path.lexists(saved): saved.rename(path)
+    shutil.rmtree(transaction)
     raise
+shutil.rmtree(transaction)
 PY
 trap - ERR
 echo "Export and two byte-identical runtime rebuilds verified at $commit."
-echo 'Working tree replaced; create the release branch/commit, scan with gitleaks, and supply final image metadata before tagging.'
+echo "Previous public tree backup: $export_work/previous-public-tree.tar.gz"
+echo 'Working tree replaced; review and scan the local export before publication. Image metadata remains pending.'

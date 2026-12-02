@@ -24,10 +24,11 @@ export function createHealthHandler(options: { evidence: HealthEvidenceOwner; re
   const now = options.now ?? Date.now;
   const failure = (code: "bad_request" | "unavailable"): RelayHealthResponse => ({ version: RELAY_HEALTH_VERSION, ok: false, code });
 
-  return async (input: unknown): Promise<RelayHealthResponse> => {
+  return async (input: unknown, exportedKeyMaterial?: Uint8Array): Promise<RelayHealthResponse> => {
     try {
       const parsed = relayHealthRequest.safeParse(input);
       if (!parsed.success) return failure("bad_request");
+      if (parsed.data.channelBound && !exportedKeyMaterial) return failure("unavailable");
       const time = now();
       for (const [challenge, expiresAt] of challenges) {
         if (expiresAt <= time) challenges.delete(challenge);
@@ -41,7 +42,8 @@ export function createHealthHandler(options: { evidence: HealthEvidenceOwner; re
       pendingEvidence++;
       try {
         const filesystem = relayHealthFilesystem.parse(await options.measure());
-        const binding = relayHealthBinding({ challenge, bootId: processBootId, facts: { ...release, ...filesystem } });
+        const binding = relayHealthBinding({ challenge, bootId: processBootId, facts: { ...release, ...filesystem } },
+          parsed.data.channelBound ? exportedKeyMaterial : undefined);
         const evidence = await options.evidence.issueEvidence(binding);
         const response = relayHealthResponse.parse({ version: RELAY_HEALTH_VERSION, ok: true,
           bootId: processBootId, challenge, release, filesystem, evidence });

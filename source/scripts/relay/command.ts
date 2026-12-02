@@ -63,7 +63,9 @@ export function command(program: string, args: string[], cwd?: string): Buffer {
   try {
     if (program === "git" || program === gitPath) return gitCommand(args, cwd);
     return execFileSync(program, args, { cwd, stdio: ["ignore", "pipe", "pipe"], maxBuffer: 512 * 1024 * 1024,
-      env: { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: process.env.DOCKER_CONFIG } });
+      env: { PATH: process.env.PATH, HOME: process.env.HOME, DOCKER_CONFIG: process.env.DOCKER_CONFIG,
+        ...(program === "gh" ? { GH_TOKEN: process.env.GH_TOKEN, GITHUB_TOKEN: process.env.GITHUB_TOKEN,
+          GH_CONFIG_DIR: process.env.GH_CONFIG_DIR, XDG_CONFIG_HOME: process.env.XDG_CONFIG_HOME } : {}) } });
   } catch {
     // Provider and tool errors can echo credentials or private input. Keep them off the terminal.
     throw new Error("External command failed");

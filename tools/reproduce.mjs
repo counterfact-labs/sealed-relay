@@ -1,6 +1,7 @@
 /* global process */
 import { checkedChildHash } from "./reproduction-record.ts";
 import { reviewedWorkspaceAlias } from "./reviewed-workspace.ts";
+import { bundleCustomerVerifier } from "./customer-verifier-bundle.ts";
 import { createHash } from "node:crypto";
 import { createRequire } from "node:module";
 import { cp, lstat, mkdir, readFile, readdir, writeFile } from "node:fs/promises";
@@ -94,6 +95,7 @@ export async function main(args, root = repository) {
   if (run("npm", ["--version"]).trim() !== record.npmVersion) throw new Error(`Use npm ${record.npmVersion}`);
   await mkdir(output, { mode: 0o700 });
   const driver = await readFile(join(root, "tools/reproduce-driver.ts"), "utf8");
+  const customerVerifierSha256 = hash(await readFile(join(root, "tools/customer-verify.mjs")));
   const results = [];
   for (const name of ["first", "second"]) {
     const snapshot = join(output, `${name}-source`), context = join(output, `${name}-context`);
@@ -101,10 +103,13 @@ export async function main(args, root = repository) {
     // Locked public dependencies are installed separately for each build; no lifecycle script runs.
     await writeFile(join(output, `${name}-npm.log`), run("npm", ["ci", "--ignore-scripts", "--no-audit", "--no-fund"], snapshot));
     const require = createRequire(join(snapshot, "package.json")), esbuild = require("esbuild");
+    const customerVerifier = await bundleCustomerVerifier(snapshot);
+    if (hash(customerVerifier) !== customerVerifierSha256) throw new Error("Customer verifier differs from published bundle");
+    await writeFile(join(output, `${name}-customer-verify.mjs`), customerVerifier, { flag: "wx", mode: 0o444 });
     const driverPath = await bundleReproductionDriver(snapshot, driver, esbuild);
     const result = run(process.execPath, [driverPath, snapshot, context, join(root, "reproduction.json"),
       input ?? "", join(output, `${name}.tar`), runtimeOnly ? "runtime" : "image"], snapshot);
-    results.push(JSON.parse(result));
+    results.push({ ...JSON.parse(result), customerVerifierSha256 });
   }
   const identity = result => runtimeOnly ? result.runtimeSha256 : `${result.digest} ${result.contextSha256}`;
   if (identity(results[0]) !== identity(results[1])) throw new Error("Independent builds differ");

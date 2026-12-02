@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { posix } from "node:path";
 import type { SkippedFile } from "../analysis/code-agents/skipped-files";
 
 export type AgentProposal = {
@@ -18,6 +19,11 @@ export function proposalWhollyRefused(counts: ProposalCounts | undefined): boole
 }
 
 export const proposalWhollyRejected = proposalWhollyRefused;
+
+/** Proposals use the same repository-relative spelling on every host. */
+export function normalizeProposalPath(path: string): string {
+  return posix.normalize(path.replace(/\\/g, "/"));
+}
 
 // Check both path separators so a proposal has the same meaning on every host.
 const proposalFile = z.object({

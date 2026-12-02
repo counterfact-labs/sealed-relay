@@ -12,12 +12,9 @@ import { createAnalysisSessionFactory } from "./analysis-session";
 import { createProductionAnalysisPorts } from "./production-analysis-ports";
 import type { AnalysisChannelRuntime, AnalysisSessionPorts } from "./production-runtime-types";
 import type { ConfinedSession } from "../packages/core/src/contracts/engine-process";
+import { analysisChunkLimits } from "../contract/analysis-limits";
 
-// Leave envelope room within the network owner's 1 MiB data frame.
-export const analysisChunkLimits = Object.freeze({
-  plan: Object.freeze({ frameBytes: 1024 * 1024 - 1024, chunkBytes: 64 * 1024, totalBytes: 8 * 1024 * 1024 }),
-  result: Object.freeze({ frameBytes: 1024 * 1024 - 1024, chunkBytes: 64 * 1024, totalBytes: processOwners.resultChunks.totalBytes }),
-});
+export { analysisChunkLimits } from "../contract/analysis-limits";
 
 /** Signed compatibility is checked once against the same pin that initialized the child host. */
 export function createProductionAnalysis(input: { registry: InstructionRegistry; pin: EnginePin; relayVersion: string;
