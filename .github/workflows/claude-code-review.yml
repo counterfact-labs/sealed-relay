@@ -1,0 +1,51 @@
+name: Claude Code Review
+
+# Opt-in review of non-draft, same-repository pull requests.
+# Setup: add the ANTHROPIC_API_KEY repository secret and set
+# the CLAUDE_REVIEW_ENABLED repository variable to 'true'.
+# Tested by workflow-guards.yml.
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
+
+# Cancel a review that a newer push to the same PR has superseded.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+jobs:
+  review:
+    # Require repository opt-in before giving any job the API key or a write token.
+    if: vars.CLAUDE_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          fetch-depth: 1
+          persist-credentials: false
+
+      # This action revision rejects marketplace URLs with a commit suffix.
+      # Load the plugin directly from a pinned checkout instead of marketplace HEAD.
+      - name: Checkout review plugin
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          repository: anthropics/claude-code
+          ref: db8834ba1d72e9a26fba30ac85f3bc4316bb0689
+          # actions/checkout requires paths under GITHUB_WORKSPACE.
+          path: .claude-review-plugin
+          sparse-checkout: plugins/code-review
+          persist-credentials: false
+
+      - name: Claude code review
+        uses: anthropics/claude-code-action@4d75e5f390ee76b2e09c1980ecc99ff3a2e088c8 # v1.0.275
+        with:
+          anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          github_token: ${{ secrets.GITHUB_TOKEN }}
+          prompt: "/code-review:code-review ${{ github.repository }}/pull/${{ github.event.pull_request.number }} --comment"
+          claude_args: "--max-turns 20 --plugin-dir ./.claude-review-plugin/plugins/code-review"
