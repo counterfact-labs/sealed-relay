@@ -116,7 +116,7 @@ test("Claude review uses PR concurrency and cancels superseded runs", async () =
 
 test("Claude review requests comments explicitly from the pinned plugin", async () => {
   const workflow = await readFile(workflowPath, "utf8");
-  assert.match(workflow, /^ {10}prompt: "\/code-review:code-review \$\{\{ github\.repository \}\}\/pull\/\$\{\{ github\.event\.pull_request\.number \}\} --comment"[ \t]*$/m);
+  assert.match(workflow, /^ {10}prompt: \|\n {12}\/code-review:code-review \$\{\{ github\.repository \}\}\/pull\/\$\{\{ github\.event\.pull_request\.number \}\} --comment[ \t]*$/m);
 });
 
 test("Workflow guards verify the published source checksums", async () => {
