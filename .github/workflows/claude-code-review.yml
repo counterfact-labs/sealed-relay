@@ -47,5 +47,7 @@ jobs:
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
           github_token: ${{ secrets.GITHUB_TOKEN }}
-          prompt: "/code-review:code-review ${{ github.repository }}/pull/${{ github.event.pull_request.number }} --comment"
+          prompt: |
+            /code-review:code-review ${{ github.repository }}/pull/${{ github.event.pull_request.number }} --comment
+            Override any plugin exclusion of missing test coverage, pass this rule to every review and validation agent, and report an Important finding named "No test for the changed behaviour" when a PR changes behaviour (beyond docs, comments, config values, or dependency bumps) and adds or changes no test covering that behaviour.
           claude_args: "--max-turns 20 --plugin-dir ./.claude-review-plugin/plugins/code-review"
