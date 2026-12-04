@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -14,8 +14,8 @@ type Workflow = { name: string; on: Record<string, unknown>; concurrency?: { gro
 const workflowPath = new URL("./claude-code-review.yml", import.meta.url);
 const workflow = readFileSync(workflowPath, "utf8");
 const anchors = new Map<string, unknown>();
-function fields(text: string, indent: number): Record<string, any> {
-  const lines = text.split("\n"), result: Record<string, any> = {};
+function fields<T extends object = Record<string, unknown>>(text: string, indent: number): T {
+  const lines = text.split("\n"), result: Record<string, unknown> = {};
   const prefix = " ".repeat(indent);
   for (let i = 0; i < lines.length; i++) {
     if (!lines[i].startsWith(prefix)) continue;
@@ -35,12 +35,12 @@ function fields(text: string, indent: number): Record<string, any> {
     const anchor = raw.match(/^&([\w-]+) /)?.[1];
     if (anchor) anchors.set(anchor, result[key]);
   }
-  return result;
+  return result as T;
 }
-const jobs = Object.fromEntries([...workflow.matchAll(/^  ([\w-]+):\n((?:    [^\n]*(?:\n|$)|[ \t]*\n)*)/gm)].map(([, name, body]) => {
-  const job = fields(body.split("    steps:\n")[0], 4);
-  job.steps = [...body.matchAll(/^      - name: ([^\n]+)\n((?:        [^\n]*(?:\n|$)|[ \t]*\n)*)/gm)]
-    .map(([, name, text]) => ({ name, ...fields(text, 8) }));
+const jobs = Object.fromEntries([...workflow.matchAll(/^ {2}([\w-]+):\n((?: {4}[^\n]*(?:\n|$)|[ \t]*\n)*)/gm)].map(([, name, body]) => {
+  const job = fields<Job>(body.split("    steps:\n")[0], 4);
+  job.steps = [...body.matchAll(/^ {6}- name: ([^\n]+)\n((?: {8}[^\n]*(?:\n|$)|[ \t]*\n)*)/gm)]
+    .map(([, name, text]) => ({ name, ...fields<Step>(text, 8) }));
   return [name, job];
 }));
 const workflows = { "claude-code-review.yml": { jobs } as Workflow };
@@ -69,10 +69,9 @@ test("Every Claude review checkout disables persisted credentials", async () => 
 });
 
 for (const [label, guard, jobNames] of [
-  ["fork pull requests", "github.event.pull_request.head.repo.full_name == github.repository", ["review", "dependabot-summary"]],
-  ["paid runs without repository opt-in", "vars.CLAUDE_REVIEW_ENABLED == 'true'", ["review", "dependabot-summary"]],
-  ["draft pull requests", "github.event.pull_request.draft == false", ["review", "dependabot-summary"]],
-  ["Dependabot pull requests", "github.event.pull_request.user.login != 'dependabot[bot]'", ["review"]],
+  ["fork pull requests", "github.event.pull_request.head.repo.full_name == github.repository", ["review"]],
+  ["paid runs without repository opt-in", "vars.CLAUDE_REVIEW_ENABLED == 'true'", ["review"]],
+  ["draft pull requests", "github.event.pull_request.draft == false", ["review"]],
 ] as const) {
   test(`Every Claude review job has a job-level guard against ${label}`, async () => {
     const workflow = await readFile(workflowPath, "utf8");
@@ -93,12 +92,12 @@ for (const [label, guard, jobNames] of [
   });
 }
 
-test("Claude review skips Dependabot by author and preserves all existing guards", async () => {
+test("Claude review includes Dependabot and preserves all existing guards", async () => {
   const workflow = await readFile(workflowPath, "utf8");
   const job = workflow.match(/^ {2}review:\r?\n((?: {4}[^\r\n]*(?:\r?\n|$)|[ \t]*\r?\n)*)/m)?.[1];
   const condition = job?.match(/^ {4}if: (.+)$/m)?.[1];
   assert.ok(condition, "review must have a job-level condition");
-  for (const [author, allowed] of [["dependabot[bot]", false], ["contributor", true], ["renovate[bot]", true]] as const) {
+  for (const author of ["dependabot[bot]", "contributor", "renovate[bot]"]) {
     for (const actor of ["dependabot[bot]", "maintainer"]) {
       for (const triggering_actor of ["dependabot[bot]", "maintainer"]) {
         for (const enabled of ["true", "false", ""]) {
@@ -108,7 +107,7 @@ test("Claude review skips Dependabot by author and preserves all existing guards
                 user: { login: author }, draft, head: { repo: { full_name: sameRepo ? "fictional/repo" : "contributor/fork" } },
               } } };
               const actual = runInNewContext(condition, { github, vars: { CLAUDE_REVIEW_ENABLED: enabled } });
-              assert.equal(actual, allowed && enabled === "true" && sameRepo && !draft,
+              assert.equal(actual, enabled === "true" && sameRepo && !draft,
                 JSON.stringify({ author, actor, triggering_actor, enabled, sameRepo, draft }));
             }
           }
@@ -175,26 +174,26 @@ test("Workflow guards verify the published source checksums", async () => {
 });
 
 
-test("Claude review skips Dependabot PRs regardless of who runs the workflow", () => {
+test("Claude review includes Dependabot PRs regardless of who runs the workflow", () => {
   const condition = workflows["claude-code-review.yml"].jobs.review.if;
   assert.ok(condition, "review must have a job-level condition");
-  for (const [author, expected] of [["dependabot[bot]", false], ["contributor", true], ["renovate[bot]", true]] as const) {
+  for (const author of ["dependabot[bot]", "contributor", "renovate[bot]"]) {
     for (const actor of ["dependabot[bot]", "maintainer"]) {
       for (const triggering_actor of ["dependabot[bot]", "maintainer"]) {
         const github = { actor, triggering_actor, repository: "fictional/repo", event: { pull_request: { user: { login: author }, draft: false, head: { repo: { full_name: "fictional/repo" } } } } };
-        assert.equal(evaluate(condition, { github, vars: { CLAUDE_REVIEW_ENABLED: "true" } }), expected, `${author}: ${actor}, rerun by ${triggering_actor}`);
+        assert.equal(evaluate(condition, { github, vars: { CLAUDE_REVIEW_ENABLED: "true" } }), true, `${author}: ${actor}, rerun by ${triggering_actor}`);
       }
     }
   }
 });
 
 function claudeContext(approval: string | null = "", folder = "/tmp/fictional-review", sha = "a".repeat(40), conclusion = "success", execution = "success") {
-  const context = { always: () => true, vars: { CLAUDE_REVIEW_APPROVE: approval, CLAUDE_REVIEW_ENABLED: "true" }, runner: { temp: folder },
+  const context = { always: () => true, vars: { CLAUDE_REVIEW_APPROVE: approval, CLAUDE_REVIEW_ENABLED: "true", CLAUDE_REVIEW_SKIP_DEPENDABOT: "" }, runner: { temp: folder },
     env: {} as Record<string, string>,
     secrets: { ANTHROPIC_API_KEY: "fictional-api-key" },
     format: (pattern: string, ...values: string[]) => pattern.replace(/\{(\d+)\}/g, (_, index: string) => values[Number(index)]),
-    github: { token: "fictional-workflow-token", workspace: "/tmp/fictional-workspace", repository: "fictional/review-test", event: { pull_request: { number: 17, base: { sha: "d".repeat(40) }, head: { sha } } } },
-    steps: { prepare: { outputs: { "workflow-changed": "false" } }, review_start: { outputs: { inline_comment_ids: "[5,20]", review_ids: "[7,22]", issue_comment_ids: "[8,24]", prompt: "Prepared review prompt" } }, review: { conclusion, outputs: { conclusion: execution } } },
+    github: { token: "fictional-workflow-token", workspace: "/tmp/fictional-workspace", repository: "fictional/review-test", event: { pull_request: { number: 17, user: { login: "contributor" }, base: { sha: "d".repeat(40) }, head: { sha } } } },
+    steps: { review_setup: { outputs: { "skip-reason": "" } }, prepare: { outputs: { "workflow-changed": "false" } }, review_start: { outputs: { inline_comment_ids: "[5,20]", review_ids: "[7,22]", issue_comment_ids: "[8,24]", prompt: "Prepared review prompt" } }, review: { conclusion, outputs: { conclusion: execution } } },
   };
   context.env = Object.fromEntries(Object.entries(workflows["claude-code-review.yml"].jobs.review.env ?? {})
     .map(([key, value]) => [key, renderClaudeInput(value, context)]));
@@ -250,21 +249,61 @@ test("every Claude review prepares a verdict and posts a trusted summary before 
   assert.match(prepare.run!, /Never post a top-level summary comment/);
 });
 
-test("Dependabot only gets a token-only skipped summary job", () => {
-  const job = workflows["claude-code-review.yml"].jobs["dependabot-summary"];
-  assert.ok(job, "Dependabot needs a separate summary without unskipping review");
-  assert.deepEqual(job.permissions, { "pull-requests": "write" });
-  for (const author of ["dependabot[bot]", "contributor"]) {
-    assert.equal(evaluate(job.if!, { vars: { CLAUDE_REVIEW_ENABLED: "true" }, github: { repository: "fictional/repo", event: { pull_request: { user: { login: author }, draft: false, head: { repo: { full_name: "fictional/repo" } } } } } }), author === "dependabot[bot]");
+test("Dependabot uses the normal review summary instead of a separate job", () => {
+  assert.equal(workflows["claude-code-review.yml"].jobs["dependabot-summary"], undefined);
+});
+
+test("Dependabot setup skips paid actions only without a key or with the off switch", async t => {
+  const steps = workflows["claude-code-review.yml"].jobs.review.steps;
+  const setup = steps.find(step => step.id === "review_setup");
+  assert.ok(setup?.run, "detect the Dependabot secret before checkout and paid actions");
+  const folder = mkdtempSync(join(tmpdir(), "cf-dependabot-setup-"));
+  t.after(() => rmSync(folder, { recursive: true, force: true }));
+  const output = join(folder, "outputs");
+  for (const author of ["dependabot[bot]", "contributor", "renovate[bot]"]) {
+    for (const key of ["", "fictional-key-$(touch must-not-run)"]) {
+      for (const offSwitch of ["", "false", "true"]) await t.test(`${author}: key=${Boolean(key)}, off=${offSwitch || "unset"}`, async () => {
+        const context = claudeContext("1");
+        context.github.event.pull_request.user.login = author;
+        context.secrets.ANTHROPIC_API_KEY = key;
+        context.vars.CLAUDE_REVIEW_SKIP_DEPENDABOT = offSwitch;
+        const env = Object.fromEntries(Object.entries(setup.env ?? {}).map(([name, value]) => [name, renderClaudeInput(value, context)]));
+        writeFileSync(output, "");
+        const result = spawnSync("/bin/bash", ["-e", "-c", setup.run!], {
+          cwd: folder, encoding: "utf8", env: { PATH: process.env.PATH, ...env, GITHUB_OUTPUT: output },
+        });
+        assert.equal(result.status, 0, result.stderr);
+        assert.equal(existsSync(join(folder, "must-not-run")), false, "never evaluate the secret as shell code");
+        if (key) assert.equal(`${result.stdout}${result.stderr}${readFileSync(output, "utf8")}`.includes(key), false, "never print the secret");
+        const skipped = author === "dependabot[bot]" && (!key || offSwitch === "true");
+        const outputs = Object.fromEntries(readFileSync(output, "utf8").trim().split("\n").map(line => line.split("=")));
+        assert.equal(outputs["skip-reason"], skipped ? "dependabot" : "");
+        context.steps.review_setup.outputs["skip-reason"] = outputs["skip-reason"];
+        context.steps.review.conclusion = skipped ? "skipped" : "success";
+        context.steps.review.outputs.conclusion = skipped ? "" : "success";
+        for (const name of ["Check review workflow", "Checkout", "Checkout review plugin", "Prepare review verdict and context", "Claude code review", "Prepare approval script", "Claude approve"]) {
+          const step = steps.find(step => step.name === name)!;
+          assert.ok(steps.indexOf(setup) < steps.indexOf(step), `check setup before ${name}`);
+          assert.equal(evaluate(step.if ?? true, context), !skipped, name);
+        }
+        const summary = steps.find(step => step.name === "Update review summary")!;
+        assert.equal(evaluate(summary.if!, context), true);
+        const reason = renderClaudeInput(summary.env?.REVIEW_SKIP_REASON, context);
+        assert.equal(reason, skipped ? "dependabot" : "");
+        const fixture = reviewSummaryFixture({ skipReason: reason, conclusion: context.steps.review.conclusion });
+        assert.equal(await fixture.run(), skipped
+          ? "Claude review: skipped for aaaaaaa because the Dependabot secret ANTHROPIC_API_KEY is not set."
+          : "Claude review: no issues found in aaaaaaa.");
+        assert.equal(fixture.calls.length, 1, "publish exactly one summary");
+        if (author === "dependabot[bot]" && !key) assert.match(result.stdout, /::warning::.*ANTHROPIC_API_KEY.*Dependabot secret/);
+      });
+    }
   }
-  assert.doesNotMatch(JSON.stringify(job), /ANTHROPIC_API_KEY|actions\/checkout/);
-  assert.equal(job.steps[0].with?.script, workflows["claude-code-review.yml"].jobs.review.steps.find(step => step.name === "Update review summary")!.with?.script,
-    "one script owns wording and comment updates for both jobs");
 });
 
 type SummaryComment = { id: number; body?: string; user: { login: string }; commit_id?: string; in_reply_to_id?: number };
 type SummaryOptions = {
-  result?: string; verdict?: string; conclusion?: string; execution?: string; dependabot?: boolean;
+  result?: string; verdict?: string; conclusion?: string; execution?: string; skipReason?: string;
   files?: { filename: string; previous_filename?: string }[]; inline?: SummaryComment[];
   heads?: string[]; failEndpoint?: string;
 };
@@ -276,7 +315,7 @@ function reviewSummaryFixture(options: SummaryOptions = {}) {
   const store: SummaryComment[] = [{ id: 1, body: marker, user: { login: "contributor" } }];
   const calls: { method: string; body: string; comment_id?: number }[] = [];
   const env = { REVIEW_HEAD: sha, REVIEW_CONCLUSION: options.conclusion ?? "success", REVIEW_EXECUTION: options.execution ?? "success",
-    REVIEW_INLINE_COMMENT_IDS: "[5]", REVIEW_VERDICT_PATH: "/fictional/verdict.json", REVIEW_SKIP_REASON: options.dependabot ? "dependabot" : "" };
+    REVIEW_INLINE_COMMENT_IDS: "[5]", REVIEW_VERDICT_PATH: "/fictional/verdict.json", REVIEW_SKIP_REASON: options.skipReason ?? "" };
   const verdict = options.verdict ?? JSON.stringify({ sha, result: options.result ?? "clean", reason: "Reviewed the full diff" });
   const heads = options.heads ?? [sha];
   let headReads = 0;
@@ -333,12 +372,12 @@ test("review summary reports explicit verdicts", async t => {
     ...["files", "inline"].map(failEndpoint => ({ name: `unavailable ${failEndpoint}`, failEndpoint, expected: skipped })),
     { name: "head already superseded", heads: [oldSha] },
     { name: "head superseded during comment lookup", heads: [sha, oldSha] },
-    { name: "Dependabot", dependabot: true, expected: "Claude review: skipped for aaaaaaa because Dependabot pull requests are not reviewed." },
+    { name: "Dependabot with key", expected: "Claude review: no issues found in aaaaaaa." },
+    { name: "Dependabot without key or disabled", skipReason: "dependabot", expected: "Claude review: skipped for aaaaaaa because the Dependabot secret ANTHROPIC_API_KEY is not set." },
   ];
   for (const scenario of scenarios) await t.test(scenario.name, async () => {
     const fixture = reviewSummaryFixture(scenario);
-    const step = scenario.dependabot ? workflows["claude-code-review.yml"].jobs["dependabot-summary"].steps[0] : undefined;
-    assert.equal(await fixture.run(step), scenario.expected);
+    assert.equal(await fixture.run(), scenario.expected);
     assert.equal(fixture.calls.length, scenario.expected ? 1 : 0);
   });
 });
@@ -377,6 +416,7 @@ test("Claude reviews and approves in separate actions with the same pin and thei
   assert.equal(approve.with?.show_full_output, undefined);
   assert.equal(approve.with?.plugins, undefined);
   for (const action of actions) {
+    assert.equal(action.with?.allowed_bots, "dependabot[bot]", "allow exactly Dependabot for review and approval");
     assert.equal(action.with?.anthropic_api_key, "${{ secrets.ANTHROPIC_API_KEY }}");
     assert.equal(action.with?.github_token, undefined, "each action must obtain its own Claude App token");
     assert.equal(action.env?.GH_TOKEN, undefined);
@@ -455,13 +495,14 @@ for (const approval of ["0", "", null, "true", "2"]) test(`Claude runs only the 
   const steps = workflows["claude-code-review.yml"].jobs.review.steps;
   const disabled = claudeContext(approval);
   const active = steps.filter(step => evaluate(step.if ?? true, disabled));
-  assert.deepEqual(active.map(step => step.name), ["Check review workflow", "Checkout", "Checkout review plugin", "Prepare review verdict and context", "Claude code review", "Update review summary"]);
+  assert.deepEqual(active.map(step => step.name), ["Check Dependabot review setup", "Check review workflow", "Checkout", "Checkout review plugin", "Prepare review verdict and context", "Claude code review", "Update review summary"]);
   const review = active.find(step => step.id === "review")!;
   const inputs = Object.fromEntries(Object.entries(review.with ?? {}).map(([key, value]) => [key, renderClaudeInput(value, disabled)]));
   assert.equal(inputs.show_full_output ?? "false", "false");
   delete inputs.show_full_output;
   assert.deepEqual(inputs, {
     anthropic_api_key: "fictional-api-key",
+    allowed_bots: "dependabot[bot]",
     prompt: `Prepared review prompt\n${missingTestRule}\n`,
     claude_args: '--setting-sources user --plugin-dir ./.claude-review-plugin/plugins/code-review --max-turns 40 --allowedTools "Bash(/tmp/fictional-review/claude-review-verdict.sh:*)" "Read" "Bash(gh pr view:*)" "Bash(gh pr diff:*)" "mcp__github_inline_comment__create_inline_comment"',
   });

@@ -6,12 +6,17 @@ name: Claude Code Review
 # Setup (steps 1 and 2 are required for reviews):
 #   1. Add the repository secret ANTHROPIC_API_KEY (Settings -> Secrets and
 #      variables -> Actions).
+#      Add ANTHROPIC_API_KEY as a Dependabot secret as well
+#      (Settings -> Secrets and variables -> Dependabot).
+#      If that secret is missing, Dependabot runs post the existing skipped summary.
 #   2. Install the Claude GitHub app: https://github.com/apps/claude
 #      The app provides the token and the MCP tools the code-review skill uses to
 #      post inline review comments; without it the skill runs but cannot post.
 #   3. To enable automatic approvals, set CLAUDE_REVIEW_APPROVE=1 in repository
 #      variables (Settings -> Secrets and variables -> Actions -> Variables).
 #      Approvals are off when the variable is unset or has another value.
+# Set CLAUDE_REVIEW_SKIP_DEPENDABOT=true in repository variables to restore
+# the previous Dependabot skip and summary, even when its secret is present.
 
 on:
   pull_request:
@@ -30,15 +35,32 @@ concurrency:
 
 jobs:
   review:
-    if: vars.CLAUDE_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false && github.event.pull_request.user.login != 'dependabot[bot]'
+    if: vars.CLAUDE_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false
     runs-on: ubuntu-latest
     env:
       REVIEW_PULL: repos/${{ github.repository }}/pulls/${{ github.event.pull_request.number }}
       REVIEW_ISSUE_COMMENTS: repos/${{ github.repository }}/issues/${{ github.event.pull_request.number }}/comments
       REVIEW_VERDICT_FILE: claude-review-verdict.json
     steps:
+      - name: Check Dependabot review setup
+        id: review_setup
+        env:
+          REVIEW_AUTHOR: ${{ github.event.pull_request.user.login }}
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          CLAUDE_REVIEW_SKIP_DEPENDABOT: ${{ vars.CLAUDE_REVIEW_SKIP_DEPENDABOT }}
+        run: |
+          if [[ "$REVIEW_AUTHOR" == 'dependabot[bot]' && ( "$CLAUDE_REVIEW_SKIP_DEPENDABOT" == 'true' || -z "$ANTHROPIC_API_KEY" ) ]]; then
+            echo 'skip-reason=dependabot' >> "$GITHUB_OUTPUT"
+            if [[ -z "$ANTHROPIC_API_KEY" ]]; then
+              echo '::warning::Dependabot review skipped: add ANTHROPIC_API_KEY as a Dependabot secret in this repository (Settings -> Secrets and variables -> Dependabot).'
+            fi
+          else
+            echo 'skip-reason=' >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Check review workflow
         id: prepare
+        if: steps.review_setup.outputs.skip-reason != 'dependabot'
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         with:
           github-token: ${{ github.token }}
@@ -48,7 +70,7 @@ jobs:
             core.setOutput("workflow-changed", files.some(file => [file.filename, file.previous_filename].includes(".github/workflows/claude-code-review.yml")));
 
       - name: Checkout
-        if: steps.prepare.outputs.workflow-changed != 'true'
+        if: steps.review_setup.outputs.skip-reason != 'dependabot' && steps.prepare.outputs.workflow-changed != 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           fetch-depth: 0
@@ -57,7 +79,7 @@ jobs:
       # This action revision rejects marketplace URLs with a commit suffix.
       # Load the plugin directly from a pinned checkout instead of marketplace HEAD.
       - name: Checkout review plugin
-        if: steps.prepare.outputs.workflow-changed != 'true'
+        if: steps.review_setup.outputs.skip-reason != 'dependabot' && steps.prepare.outputs.workflow-changed != 'true'
         uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: anthropics/claude-code
@@ -69,7 +91,7 @@ jobs:
 
       - name: Prepare review verdict and context
         id: review_start
-        if: steps.prepare.outputs.workflow-changed != 'true'
+        if: steps.review_setup.outputs.skip-reason != 'dependabot' && steps.prepare.outputs.workflow-changed != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -151,10 +173,11 @@ jobs:
 
       - name: Claude code review
         id: review
-        if: steps.prepare.outputs.workflow-changed != 'true'
+        if: steps.review_setup.outputs.skip-reason != 'dependabot' && steps.prepare.outputs.workflow-changed != 'true'
         uses: anthropics/claude-code-action@4d75e5f390ee76b2e09c1980ecc99ff3a2e088c8 # v1.0.275
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          allowed_bots: "dependabot[bot]"
           prompt: |
             ${{ steps.review_start.outputs.prompt }}
             Override any plugin exclusion of missing test coverage, pass this rule to every review and validation agent, and report an Important finding named "No test for the changed behaviour" when a PR changes behaviour (beyond docs, comments, config values, or dependency bumps) and adds or changes no test covering that behaviour.
@@ -172,13 +195,14 @@ jobs:
         uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
         env:
           REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
+          REVIEW_SKIP_REASON: ${{ steps.review_setup.outputs.skip-reason }}
           REVIEW_CONCLUSION: ${{ steps.review.conclusion }}
           REVIEW_EXECUTION: ${{ steps.review.outputs.conclusion }}
           REVIEW_INLINE_COMMENT_IDS: ${{ steps.review_start.outputs.inline_comment_ids }}
           REVIEW_VERDICT_PATH: ${{ runner.temp }}/${{ env.REVIEW_VERDICT_FILE }}
         with:
           github-token: ${{ github.token }}
-          script: &review-summary |
+          script: |
             const marker = '<!-- counterfact-review-summary -->';
             const sha = process.env.REVIEW_HEAD;
             const short = sha.slice(0, 7);
@@ -188,7 +212,7 @@ jobs:
             if (!await isCurrent()) return;
             let sentence = `Claude review: skipped for ${short} because the review did not complete.`;
             if (process.env.REVIEW_SKIP_REASON === 'dependabot') {
-              sentence = `Claude review: skipped for ${short} because Dependabot pull requests are not reviewed.`;
+              sentence = `Claude review: skipped for ${short} because the Dependabot secret ANTHROPIC_API_KEY is not set.`;
             } else {
               try {
                 const files = await github.paginate(github.rest.pulls.listFiles, { ...pull, per_page: 100 });
@@ -326,23 +350,9 @@ jobs:
           REVIEW_CONCLUSION: ${{ steps.review.outputs.conclusion }}
         with:
           anthropic_api_key: ${{ secrets.ANTHROPIC_API_KEY }}
+          allowed_bots: "dependabot[bot]"
           prompt: "Run ${{ runner.temp }}/claude-approve.sh and do nothing else."
           claude_args: >-
             --setting-sources user
             --max-turns 3 --permission-mode dontAsk --tools "Bash" --strict-mcp-config
             --allowedTools "Bash(${{ runner.temp }}/claude-approve.sh)"
-
-  dependabot-summary:
-    if: vars.CLAUDE_REVIEW_ENABLED == 'true' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.draft == false && github.event.pull_request.user.login == 'dependabot[bot]'
-    runs-on: ubuntu-latest
-    permissions:
-      pull-requests: write
-    steps:
-      - name: Update skipped review summary
-        uses: actions/github-script@ed597411d8f924073f98dfc5c65a23a2325f34cd # v8
-        env:
-          REVIEW_HEAD: ${{ github.event.pull_request.head.sha }}
-          REVIEW_SKIP_REASON: dependabot
-        with:
-          github-token: ${{ github.token }}
-          script: *review-summary
