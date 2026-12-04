@@ -16,8 +16,10 @@ const workflow = readFileSync(workflowPath, "utf8");
 const anchors = new Map<string, unknown>();
 function fields(text: string, indent: number): Record<string, any> {
   const lines = text.split("\n"), result: Record<string, any> = {};
+  const prefix = " ".repeat(indent);
   for (let i = 0; i < lines.length; i++) {
-    const match = lines[i].match(new RegExp("^ {" + indent + "}([A-Za-z0-9_-]+):(?: (.*))?$"));
+    if (!lines[i].startsWith(prefix)) continue;
+    const match = lines[i].slice(prefix.length).match(/^([A-Za-z0-9_-]+):(?: (.*))?$/);
     if (!match) continue;
     const [, key, raw = ""] = match;
     const body: string[] = [];
