@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
+import { runInNewContext } from "node:vm";
 
 const workflowPath = new URL("./claude-code-review.yml", import.meta.url);
 
@@ -43,6 +44,7 @@ for (const [label, guard] of [
   ["fork pull requests", "github.event.pull_request.head.repo.full_name == github.repository"],
   ["paid runs without repository opt-in", "vars.CLAUDE_REVIEW_ENABLED == 'true'"],
   ["draft pull requests", "github.event.pull_request.draft == false"],
+  ["Dependabot pull requests", "github.event.pull_request.user.login != 'dependabot[bot]'"],
 ]) {
   test(`Every Claude review job has a job-level guard against ${label}`, async () => {
     const workflow = await readFile(workflowPath, "utf8");
@@ -59,6 +61,31 @@ for (const [label, guard] of [
     }
   });
 }
+
+test("Claude review skips Dependabot by author and preserves all existing guards", async () => {
+  const workflow = await readFile(workflowPath, "utf8");
+  const job = workflow.match(/^ {2}review:\r?\n((?: {4}[^\r\n]*(?:\r?\n|$)|[ \t]*\r?\n)*)/m)?.[1];
+  const condition = job?.match(/^ {4}if: (.+)$/m)?.[1];
+  assert.ok(condition, "review must have a job-level condition");
+  for (const [author, allowed] of [["dependabot[bot]", false], ["contributor", true], ["renovate[bot]", true]] as const) {
+    for (const actor of ["dependabot[bot]", "maintainer"]) {
+      for (const triggering_actor of ["dependabot[bot]", "maintainer"]) {
+        for (const enabled of ["true", "false", ""]) {
+          for (const sameRepo of [true, false]) {
+            for (const draft of [true, false]) {
+              const github = { actor, triggering_actor, repository: "fictional/repo", event: { pull_request: {
+                user: { login: author }, draft, head: { repo: { full_name: sameRepo ? "fictional/repo" : "contributor/fork" } },
+              } } };
+              const actual = runInNewContext(condition, { github, vars: { CLAUDE_REVIEW_ENABLED: enabled } });
+              assert.equal(actual, allowed && enabled === "true" && sameRepo && !draft,
+                JSON.stringify({ author, actor, triggering_actor, enabled, sameRepo, draft }));
+            }
+          }
+        }
+      }
+    }
+  }
+});
 
 test("Claude review never uses pull_request_target", async () => {
   const workflow = await readFile(workflowPath, "utf8");
