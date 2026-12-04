@@ -158,7 +158,8 @@ test("Workflow guards verify the published source checksums", async () => {
 
 
 function jobBody(workflow: string, name: string): string {
-  const body = workflow.match(new RegExp(`^  ${name}:\\n((?:    [^\\n]*(?:\\n|$)|[ \\t]*\\n)*)`, "m"))?.[1];
+  const jobs = workflow.matchAll(/^  ([\w-]+):\n((?:    [^\n]*(?:\n|$)|[ \t]*\n)*)/gm);
+  const body = [...jobs].find(([, jobName]) => jobName === name)?.[2];
   assert.ok(body, `${name} job must exist`);
   return body;
 }
