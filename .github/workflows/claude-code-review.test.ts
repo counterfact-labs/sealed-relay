@@ -133,7 +133,7 @@ for (const action of ["actions/checkout", "anthropics/claude-code-action"]) {
       assert.match(sha, /^[a-f0-9]{40}$/i, `${action} must use a full 40-character SHA`);
       if (action === "anthropics/claude-code-action") {
         // Bumping the Claude action needs a deliberate review; update this SHA together with the workflow.
-        assert.equal(sha, "4d75e5f390ee76b2e09c1980ecc99ff3a2e088c8");
+        assert.equal(sha, "bbf0250c9672175517039bce8e01e0ec1dfc7b23");
       }
     }
   });
@@ -402,7 +402,7 @@ test("Claude reviews and approves in separate actions with the same pin and thei
   assert.equal(actions.length, 2);
   const [review, approve] = actions;
   assert.equal(review.id, "review");
-  assert.equal(review.uses, "anthropics/claude-code-action@4d75e5f390ee76b2e09c1980ecc99ff3a2e088c8");
+  assert.equal(review.uses, "anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23");
   assert.equal(approve.uses, review.uses);
   const prompt = renderClaudeInput(review.with?.prompt, claudeContext("1"));
   assert.equal(prompt, `Prepared review prompt\n${missingTestRule}\n`);
