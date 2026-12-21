@@ -60,13 +60,17 @@ receipt applies to restored original export bytes, not this unchanged public sna
 Seven operator path fields in `image.config` are `null`: `workloadTrust.path`,
 `trustValues.path`, `cloudConfig.path`, `startup.path`, `credential.path`,
 `imageSigning.publicKey.path`, and `nativeCompiler.root`. All their hash pins
-remain present. The complete-image helper parses the original release schema
-and requires local provisioning of these path slots, as documented in
+remain present. The complete-image helper accepts a separate reproducer-owned
+`--local-paths` JSON file and fills these slots only in private output metadata,
+leaving published metadata and release pins unchanged, as documented in
 [REPRODUCE.md](../../REPRODUCE.md).
 
 The unchanged public runtime and image cannot reproduce after the hostname redaction.
-The original source files, original local build configuration, and exact native
-compiler distribution have no supplied public download.
+The original source files have no supplied public download. The private original
+build configuration is no longer required. Exact Ubuntu package versions and a
+compiler assembly/checking procedure are supplied, and the
+pinned compiler was rebuilt from a dated public Ubuntu snapshot. Its hashed ELF bytes embed a fixed
+interpreter path; REPRODUCE.md explains that constraint without changing those bytes.
 No source tag, public source commit for this update, or immutable metadata URL
 has been published by this preparation. No matching published CLI version or
 fresh endpoint attestation is claimed. No private key or plaintext credential

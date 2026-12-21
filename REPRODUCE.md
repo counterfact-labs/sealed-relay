@@ -19,6 +19,7 @@ git archive HEAD | tar -x -C /tmp/relay-112-source
 cd /tmp/relay-112-source
 sha256sum --strict -c SHA256SUMS
 node --test tools/reproduce.test.ts
+node --test tools/reproduce-paths.test.ts tools/native-compiler.test.ts
 ```
 
 Choose new output directories outside the snapshot. The tool installs
@@ -36,9 +37,8 @@ releases. The hostname is replaced by `REDACTED_STAGING_HOSTNAME` in
 The release runtime and context pins remain the original values. **The public
 snapshot therefore cannot reproduce the release runtime or image unchanged.**
 Without local source restoration, the runtime command fails with
-`Runtime differs from release`; the full
-command first refuses the seven `null` path fields. Neither is a complete public
-reproduction result.
+`Runtime differs from release`. Supplying local paths as described below removes
+the null-path schema failure; it does not resolve this hostname gap.
 
 A holder of the original Step 4 export can restore the three original files in
 a disposable clean snapshot. Set `RELAY_SOURCE_EXPORT` to that local export.
@@ -99,24 +99,149 @@ key, ordered base diff IDs, payload hashes, context hash, OCI manifest digest,
 and toolchain/compiler pins are in `reproduction.json.image`.
 The [input provenance](releases/v1.1.2/INPUTS.md) explains their sources.
 
-**Public reproduction gap:** the original native compiler distribution has no
-supplied public download. Its compiler executable and complete directory must
-match the published hashes, including executable interpreter paths. A replacement
-GCC with the same version string is insufficient. The compiler's original local
-root and six production-evidence paths are private operator paths, so those
-seven fields are explicitly `null`. An unchanged public snapshot's full-image
-command refuses them at release-config schema validation, after the first locked
-install and customer verifier rebuild. No image is produced by that attempt.
-Restoring the path fields alone still leaves the source hostname gap.
+### Reproducer-owned paths
 
-After restoring the three original export files, and with the exact compiler
-already available, provision those local path slots in the same disposable
-export using the retained original release configuration. Set `RELAY_BUILD_CONFIG`
-to that local JSON file. The original configuration is not published; it is an
-additional required local input for this procedure. The following preparation
-refuses any changed pin or configuration field; it fills only the seven redacted
-path slots and refreshes only the inventory entry for `reproduction.json`.
-Keep the reviewed original snapshot and its inventory separately.
+Create a local JSON file **outside the clean snapshot**, for example
+`/tmp/relay-112-paths.json`:
+
+```json
+{
+  "workloadTrust": "/tmp/relay-112-evidence/workload-trust.json",
+  "trustValues": "/tmp/relay-112-evidence/trust-values.json",
+  "cloudConfig": "/tmp/relay-112-evidence/cloud-config.yaml",
+  "startup": "/tmp/relay-112-evidence/startup.sh",
+  "credential": "/tmp/relay-112-evidence/credential.json",
+  "imageSigningPublicKey": "/tmp/relay-112-evidence/image-signing.pub",
+  "nativeCompilerRoot": "/home/user/tmp/nc-7FDRlI"
+}
+```
+
+The first six values are local **file references**, not downloaded production
+evidence. The public driver does not open these six paths: they satisfy the
+release schema only, so their parent directory and files need not exist.
+The driver obtains the actual ciphertexts from the artifact directory and the
+public key from the pinned metadata. `nativeCompilerRoot` must point to the exact
+compiler tree described below. All values must be absolute paths; the compiler
+root accepts only letters, digits, underscores, hyphens and directory separators.
+Missing slots, unknown fields, and attempts to override release pins are refused
+before dependency installation or output creation.
+
+After restoring the three original export files, run:
+
+```bash
+node tools/reproduce.mjs releases/v1.1.2 /tmp/relay-112-image-check \
+  --local-paths /tmp/relay-112-paths.json
+```
+
+The original private release configuration is no longer required. The helper
+leaves `reproduction.json` and its `SHA256SUMS` entry byte-identical, including
+the seven published null slots. It fills only those locations in
+`<output>/local-reproduction.json` (mode `0600`) and passes that file to both
+drivers. The local file's hash is never required to match a release hash. Local
+evidence paths are absent from the runtime, context and OCI identity checks.
+
+**Hashed-path exception:** `nativeCompiler.root` also occurs in two existing
+audit fingerprints: `verifyNativeCompiler` hashes the complete compiler pin,
+and `verifyBuilderToolchain` includes that pin. The public driver does not compare
+either returned fingerprint to a release pin. More fundamentally, the five
+compiler ELF executables embed `/home/user/tmp/nc-7FDRlI/ld.so` as their interpreter.
+Those bytes are covered by `compilerSha256` (for `bin/gcc`) and `sysrootSha256`
+(for the complete tree). The native verifier also requires that interpreter to
+equal `<nativeCompilerRoot>/ld.so`. Consequently the release compiler must run
+at `/home/user/tmp/nc-7FDRlI`, possibly mounted there inside a disposable Linux
+environment. Choosing another root and repatching the executables changes the
+required hashes. This change preserves all hashed source/compiler bytes and
+release pins; it does not remove that embedded-path constraint.
+
+### Native compiler from Ubuntu archives
+
+**Archive reconstruction is confirmed.** On December 20, 2026, the pinned packages
+were downloaded with APT signature checking from the Ubuntu snapshot
+`20261109T190000Z`, extracted without installing them, and assembled with the
+Node 24.21.0 headers below. Both `compilerSha256` and `sysrootSha256` matched the
+release pins. There is no published release compiler tarball. The current Ubuntu
+archive no longer carries several of these versions, so use that snapshot.
+
+Use an isolated **Ubuntu 24.04 amd64** environment. The exact package names,
+architectures, and versions are in
+[`tools/native-compiler-packages.txt`](tools/native-compiler-packages.txt), including
+version epochs. In particular:
+
+| Inputs | Exact Ubuntu packages and versions |
+| --- | --- |
+| GCC driver and `collect2` | `gcc-13-x86-64-linux-gnu:amd64=13.3.0-6ubuntu2~24.04.1` |
+| `cc1` | `cpp-13-x86-64-linux-gnu:amd64=13.3.0-6ubuntu2~24.04.1` |
+| GCC headers, static libraries and CRT objects | `libgcc-13-dev:amd64=13.3.0-6ubuntu2~24.04.1` |
+| Assembler/linker and runtime libraries | `binutils-x86-64-linux-gnu`, `libbinutils`, `libctf0`, `libsframe1`, all `amd64=2.42-4ubuntu2.10` |
+| Loader, libc runtime, static libc and headers | `libc6:amd64=2.39-0ubuntu8.9`, `libc6-dev:amd64=2.39-0ubuntu8.9` |
+| Kernel headers | `linux-libc-dev:amd64=6.8.0-149.149` |
+
+The complete list also includes the other compiler runtime libraries and all
+packages owning the copied headers. This includes C++, Objective-C, Clang, Python,
+gawk, make, sudo and zlib headers even though the native sources do not use all
+of them: the release tree hashed the entire copied `/usr/include` directory.
+Installing only GCC and libc development packages is insufficient.
+
+Configure signed Ubuntu `noble`, `noble-updates`, `noble-security` main and universe
+indexes from `https://snapshot.ubuntu.com/ubuntu/20261109T190000Z/`. Do not silently use
+newer packages or disable archive authentication. In the disposable environment,
+download and install the exact pins (these commands require network access on
+the reproducer's machine):
+
+```bash
+mapfile -t compiler_packages < <(sed '/^#/d; /^$/d' tools/native-compiler-packages.txt)
+mkdir /tmp/relay-112-debs
+(
+  cd /tmp/relay-112-debs
+  apt-get download "${compiler_packages[@]}"
+)
+sudo apt-get install --no-install-recommends --allow-downgrades "${compiler_packages[@]}"
+```
+
+APT authenticates package downloads using the configured signed indexes and
+their package hashes. Keep the downloaded archives and those indexes for audit.
+If any exact version is unavailable, stop.
+Unrelated development packages can add headers and change the tree hash.
+
+The tree also contains the `include/node` headers from the official Node
+**24.21.0 linux-x64 binary distribution**, not Ubuntu's `libnode-dev`. Supply that
+same distribution used for reproduction and authenticate it using the Node
+release checksums. Its public distribution directory is
+[Node v24.21.0](https://nodejs.org/dist/v24.21.0/).
+
+With Python 3 and `readelf` available, assemble a **new** directory:
+
+```bash
+python3 tools/native-compiler.py prepare \
+  /path/to/node-v24.21.0-linux-x64/include/node /tmp/relay-112-compiler-candidate
+python3 tools/native-compiler.py check /tmp/relay-112-compiler-candidate
+```
+
+The preparation tool copies the five executables, GCC/static libc inputs, loader
+and recursive ELF runtime dependencies; dereferences the GCC and full system
+header trees; replaces `include/node` with the supplied Node headers; writes the
+original specs file with mode `0664`; and applies the original ELF interpreter
+rewrite. It never edits an existing output tree. A direct hash of the packaged
+GCC executable will differ because the release patched its interpreter.
+
+Both commands require these exact values and exit nonzero otherwise:
+
+```text
+compilerSha256 891eaa2c6da456860d0103626390c09ee0340c69d51b4b7421b4c52fc936d11f
+sysrootSha256  ff44200dda5f981950db6a65cf8e3f7a51677c96fbe1fc9e41520fee144fa035
+```
+
+`compilerSha256` is SHA-256 of `bin/gcc`. `sysrootSha256` is the existing
+`hashNativeToolchain` algorithm, covering the **whole compiler tree**, not just
+`sysroot/`: sorted recursive directory names and regular-file names, permission
+modes and content hashes, with NUL separators. Symlinks and set-ID files are
+refused. Timestamps and the outer directory name are omitted, but the embedded
+interpreter bytes remain covered. No release hash is adjusted after a mismatch.
+After both checks pass, install or mount the tree at the fixed compiler root
+above; the image driver independently verifies the tree and executable closure
+before compilation. Merely matching the GCC version string is insufficient.
+
+### Container tools
 
 If Docker's configuration directory is read-only, set `DOCKER_CONFIG` to a new
 writable directory with an empty `config.json` containing `{}`. This provides
@@ -125,36 +250,6 @@ Docker socket and pinned default builder.
 
 Install the exact pinned Docker Engine, Buildx, and BuildKit versions, and cache
 the pinned base image and Dockerfile frontend before running.
-
-```bash
-python3 - "$RELAY_BUILD_CONFIG" <<'PYTHON'
-from pathlib import Path
-import hashlib,json,sys
-root=Path.cwd()
-record=json.loads((root/'reproduction.json').read_text())
-local=json.loads(Path(sys.argv[1]).read_text())
-def provision(public,actual):
- if isinstance(public,dict):
-  assert isinstance(actual,dict) and public.keys()==actual.keys(), 'Config fields differ'
-  for key,value in public.items():
-   if value is None:
-    assert key in ('path','root') and isinstance(actual[key],str), 'Not a local path'
-    public[key]=actual[key]
-   else:
-    provision(value,actual[key])
- else:
-  assert public==actual, 'A pinned build value differs'
-provision(record['image']['config'],local)
-metadata=(json.dumps(record,indent=2)+'\n').encode()
-(root/'reproduction.json').write_bytes(metadata)
-sums=root/'SHA256SUMS'
-lines=sums.read_text().splitlines()
-assert sum(line.endswith('  reproduction.json') for line in lines)==1
-sums.write_text('\n'.join(hashlib.sha256(metadata).hexdigest()+'  reproduction.json' if line.endswith('  reproduction.json') else line for line in lines)+'\n')
-print('Provisioned local path slots; all published build pins are unchanged.')
-PYTHON
-node tools/reproduce.mjs releases/v1.1.2 /tmp/relay-112-image-check
-```
 
 The command uses the default Docker builder, disables build networking and cache reuse, and uses
 `--pull=false`, `--provenance=false`, and `--sbom=false`. It compiles the native
