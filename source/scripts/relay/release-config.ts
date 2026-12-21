@@ -8,6 +8,7 @@ import { command } from "./command";
 import { reference } from "./reviewed-file";
 import { releaseDestination } from "./release-settings";
 import { clientTrackedQuota } from "../../contract/relay-tracked-quota";
+import { billingProfile } from "../../relay/production-config";
 
 export const nativeCompiler = z.object({
   kind: z.literal("gcc-static-amd64-v1"),
@@ -55,6 +56,7 @@ export const releaseConfigFields = z.object({
   maxTrackedPerClient: clientTrackedQuota.optional(),
   maxConcurrency: relayConcurrency.optional(),
   disabledProbeBridge: z.literal(true).optional(),
+  billingProfile: billingProfile.optional(),
   registry,
 }).strict();
 export const releaseConfig = releaseConfigFields;
@@ -62,7 +64,7 @@ export const releaseConfigFor = (destination: ReleaseDestination = "production")
   releaseConfigFields.extend({ registry: releaseSchemas(destination).registry });
 export type ReleaseConfig = z.infer<typeof releaseConfig>;
 
-export type ImageReleaseInputs = Pick<ReleaseConfig, "relayVersion" | "imageComposition" | "engineMountOnly" | "maxTrackedPerClient" | "maxConcurrency" | "disabledProbeBridge"> & { engine?: unknown };
+export type ImageReleaseInputs = Pick<ReleaseConfig, "relayVersion" | "imageComposition" | "engineMountOnly" | "maxTrackedPerClient" | "maxConcurrency" | "disabledProbeBridge" | "billingProfile"> & { engine?: unknown };
 
 export const buildTakesEngine = (config: Pick<ImageReleaseInputs, "engine">): boolean => config.engine !== undefined;
 
@@ -106,6 +108,7 @@ export function reviewedMaxConcurrency(config?: ImageReleaseInputs,
 
 export function reviewedRuntimeDefines(config?: ImageReleaseInputs,
   settings: BuildCompositionSettings = readTestBuildCompositionSettings({})): Record<string, string> {
+  const profile = billingProfile.parse(config?.billingProfile ?? "production");
   const maxTrackedPerClient = reviewedMaxTrackedPerClient(config, settings);
   const maxConcurrency = reviewedMaxConcurrency(config, settings);
   if ((config?.disabledProbeBridge === true) !== (settings.disabledProbeBridgeEnabled === true) ||
@@ -113,6 +116,7 @@ export function reviewedRuntimeDefines(config?: ImageReleaseInputs,
     throw new Error("Production release differs from build inputs");
   // Only the reviewed capture composition can carry this capability; launch settings cannot add it.
   return { __RELAY_CAPTURE_DISPATCH_ENABLED__: String(reviewedRuntimeEntry(config) === "relay/capture-server.ts" && settings.captureDispatchEnabled),
+    ...(profile === "staging" ? { __RELAY_BILLING_PROFILE__: JSON.stringify(profile) } : {}),
     ...(settings.disabledProbeBridgeEnabled ? { __RELAY_DISABLED_PROBE_BRIDGE_ENABLED__: "true" } : {}),
     ...(maxTrackedPerClient === undefined ? {} : { __RELAY_MAX_TRACKED_PER_CLIENT__: String(maxTrackedPerClient) }),
     ...(maxConcurrency === undefined ? {} : { __RELAY_GLOBAL_MAX_CONCURRENCY__: String(maxConcurrency) }) };
@@ -136,7 +140,7 @@ export function reviewedTestBuildPlan(config: ImageReleaseInputs & Pick<ReleaseC
 
 export const nativeEngineMountOnly = (config: Pick<ReleaseConfig, "engineMountOnly">): boolean => config.engineMountOnly ?? false;
 
-export function reviewedBaseDiffIds(config: ReleaseConfig, run = command): string[] {
+export function reviewedBaseDiffIds(config: Pick<ReleaseConfig, "baseImage">, run = command): string[] {
   // Inspect the reviewed digest locally so an absent base cannot trigger a network fetch.
   const bytes = run("docker", ["image", "inspect", "--format", "{{json .RootFS.Layers}}", config.baseImage]);
   return z.array(digest).min(1).parse(JSON.parse(bytes.toString("utf8")));

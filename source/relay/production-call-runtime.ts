@@ -4,7 +4,8 @@ import { anthropicInputTokens, anthropicLlm } from "../adapters/anthropic.ts";
 import { createConfidentialSpaceClient } from "./confidential-space.ts";
 import { createRelayRuntime } from "./handle.ts";
 import { checkLeak } from "./leak-check.ts";
-import { BILLING_ENDPOINT, ReservationError } from "./reservations.ts";
+import { ReservationError } from "./reservations.ts";
+import { compiledBillingEndpoint } from "./production-config.ts";
 import { createProductionReservations, type ProductionReservationDependencies } from "./production-reservations";
 import type { ProductionRuntimeInput } from "./production-runtime-types.ts";
 
@@ -20,7 +21,7 @@ export type ProductionCallInput = Omit<ProductionRuntimeInput, "engine" | "engin
 /** Both fixed production compositions use the same paid-attempt and billing owners. */
 export function createProductionCallRuntime(input: ProductionCallInput, dependencies: ProductionCallDependencies = {}) {
   if (dependencies.captureDispatchEnabled && !input.providerFetch) throw new ReservationError();
-  if (input.billingEndpoint !== BILLING_ENDPOINT) throw new ReservationError();
+  if (input.billingEndpoint !== compiledBillingEndpoint()) throw new ReservationError();
   const launcher = dependencies.evidence ?? createConfidentialSpaceClient().issueEvidence;
   const reservations = createProductionReservations({ request: dependencies.request, evidence: launcher });
   const runtime = createRelayRuntime({ registry: input.registry, bundleVersion: input.registry.bundleMetadata?.version ?? "",

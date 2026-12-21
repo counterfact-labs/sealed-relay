@@ -6,8 +6,28 @@ import { workloadPolicy, workloadPolicyBytes, type WorkloadPolicy } from "../gat
 import { hash } from "../gatekeeper/trust/schema.ts";
 import { enginePin, matchEngineKeyPolicy } from "../contract/engine.ts";
 import { ENGINE_CHANNEL_ADDON_PATH } from "./engine-control.ts";
+import { carrierRecipient } from "../transport/private-carrier";
 
 export type ProductionEnginePin = z.infer<typeof enginePin>;
+
+declare const __RELAY_BILLING_PROFILE__: string | undefined;
+
+export const billingProfile = z.enum(["production", "staging"]);
+
+/** Only reviewed release inputs choose a console; host settings never supply an address. */
+export function billingEndpointFor(profile: unknown = "production"): string {
+  return billingProfile.parse(profile) === "staging"
+    ? "https://REDACTED_STAGING_HOSTNAME/api/cli/relay-reservations"
+    : "https://app.counterfactlabs.com/api/cli/relay-reservations";
+}
+
+export function compiledBillingEndpoint(): string {
+  return billingEndpointFor(typeof __RELAY_BILLING_PROFILE__ === "undefined" ? undefined : __RELAY_BILLING_PROFILE__);
+}
+
+export function matchBillingProfile(actual: unknown, expected: unknown): void {
+  if (billingEndpointFor(actual) !== billingEndpointFor(expected)) throw new Error("Release billing profile differs");
+}
 
 export function validateProductionEngine(value: unknown): ProductionEnginePin {
   try { return Object.freeze(enginePin.parse(value)); } catch { throw new Error("Invalid production engine"); }
@@ -42,7 +62,7 @@ export const productionStartupConfig = Object.freeze({
   enginePath: "/opt/counterfact/bundle/engine-sealed.json",
   modelCredentialSource: Object.freeze({ kind: "file", path: "/opt/counterfact/relay/model-credential.enc" } as const),
   providerAddress: "https://api.anthropic.com",
-  billingEndpoint: "https://app.counterfactlabs.com/api/cli/relay-reservations",
+  billingEndpoint: billingEndpointFor(),
 });
 
 // Image staging and inspection use the same destinations that startup reads.
@@ -91,7 +111,9 @@ const releaseFacts = z.object({
   releasePublicKey: z.string().regex(/^-----BEGIN PUBLIC KEY-----\r?\n(?:[A-Za-z0-9+/=]+\r?\n)+-----END PUBLIC KEY-----(?:\r?\n)?$/),
   signingKeySha256: hash, audience: z.string(), tokenAudience: z.string(), bundleKey: nonempty, modelKey: nonempty,
   credentialKeyVersion: nonempty, expectedModelKeyVersion: nonempty, ciphertextSha256: hash,
-  workloadPolicy, workloadPolicySha256: hash, trustValuesSha256: hash,
+  workloadPolicy, workloadPolicySha256: hash, trustValuesSha256: hash, billingProfile: billingProfile.optional(),
+  stagingEvidenceRecipient: carrierRecipient.optional(), stagingNativeAcceptance: z.literal(true).optional(),
+  stagingNativePolicySha256: hash.optional(),
   // Release tooling may inspect historical facts; executable startup separately requires this pin.
   engine: enginePin.optional(),
 }).strict();
@@ -111,6 +133,14 @@ export function validateWorkloadKeyPair(value: { bundleKey: string; modelKey: st
 /** Release tooling supplies resolved resources; startup only authenticates their plain public facts. */
 export function validateProductionRelease(value: unknown): ProductionReleaseFacts & StartupDestinations {
   const facts = releaseFacts.parse(value);
+  if (facts.stagingNativeAcceptance && !facts.stagingEvidenceRecipient) throw new Error("Staging evidence recipient required");
+  if (facts.stagingNativeAcceptance ? !facts.engine || !facts.stagingNativePolicySha256 : facts.stagingNativePolicySha256 !== undefined)
+    throw new Error("Staging native resources differ");
+  if (facts.stagingEvidenceRecipient && (facts.billingProfile !== "staging" || facts.workloadPolicy.subjects.length !== 1 ||
+    facts.workloadPolicy.subjects[0] !== "https://www.googleapis.com/compute/v1/projects/hosted-web-504419/zones/us-central1-a/instances/relay-staging-vm" ||
+    facts.workloadPolicy.softwareVersions.length !== 1 || facts.workloadPolicy.softwareVersions[0] !== "261200" ||
+    facts.workloadPolicy.hardwareModels.length !== 1 || facts.workloadPolicy.hardwareModels[0] !== "GCP_INTEL_TDX"))
+    throw new Error("Staging evidence recipient scope differs");
   if (createHash("sha256").update(workloadPolicyBytes(facts.workloadPolicy)).digest("hex") !== facts.workloadPolicySha256)
     throw new Error("Invalid production release");
   validateFederationAudiences(facts);
@@ -132,7 +162,7 @@ export function withProductionStartupConfig<T extends ProductionReleaseInput>(fa
     ...facts, bundlePath: productionStartupConfig.bundlePath,
     enginePath: productionStartupConfig.enginePath,
     modelCredentialPath: productionStartupConfig.modelCredentialSource.path,
-    providerAddress: productionStartupConfig.providerAddress, billingEndpoint: productionStartupConfig.billingEndpoint,
+    providerAddress: productionStartupConfig.providerAddress, billingEndpoint: billingEndpointFor(facts.billingProfile),
     port: productionStartupConfig.port,
   };
 }

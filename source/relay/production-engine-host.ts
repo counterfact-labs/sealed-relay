@@ -7,6 +7,8 @@ import { engineResourceSchemas } from "../packages/core/src/contracts/engine-res
 import { engineIdentity, matchAnalysisRelease, type EnginePin } from "../contract/engine";
 import type { InstructionRegistry } from "../bundle/seal/serialise";
 import { ENGINE_CHANNEL_ADDON_PATH } from "./engine-control";
+import { runStagingNativeAcceptance } from "./staging-native-acceptance";
+import type { StagingNativeAcceptance } from "./staging-native-report";
 import { nativeAssetInventory } from "./production-config";
 import { createEngineSpawner } from "./engine-spawner";
 import { processOwners, processChunks, engineInstructions, engineAnswerFormats } from "./engine-process-profile";
@@ -15,9 +17,10 @@ import type { ProductionEngine } from "./production-engine";
 import type { EngineHostOptions } from "./engine-host";
 
 /** This owner alone turns authenticated engine/registry data into a production host. */
-export async function createProductionEngineHost(input: { engine: ProductionEngine; registry: InstructionRegistry; pin: EnginePin; onUnhealthy(): void }, native?: EngineReadyNative, readPolicy: (path: string) => Promise<string> = path => readFile(path, "utf8")) {
+export async function createProductionEngineHost(input: { engine: ProductionEngine; registry: InstructionRegistry; pin: EnginePin; onUnhealthy(): void; stagingNativeAcceptance?: true; stagingNativePolicySha256?: string }, native?: EngineReadyNative, readPolicy: (path: string) => Promise<string> = path => readFile(path, "utf8")) {
   let spawner: ReturnType<typeof createEngineSpawner> | undefined;
   let streams: EngineHostOptions["initialization"]["streams"] | undefined;
+  let stagingAcceptance: StagingNativeAcceptance | undefined;
   let accepting = false, unhealthy = false, closing: Promise<void> | undefined;
   function lost() {
     if (unhealthy) return;
@@ -57,10 +60,14 @@ export async function createProductionEngineHost(input: { engine: ProductionEngi
     const staged = schemas.policy.parse(JSON.parse(stagedBytes));
     if (!isDeepStrictEqual(policy, staged) || ready.policySha256 !== engineHash(stagedBytes)) throw new Error();
     if (policy.swapMaxBytes !== 0 || ready.slots !== policy.slots || ready.policySha256 !== engineHash(stableStringify(policy))) throw new Error();
+    if (input.stagingNativeAcceptance) {
+      if (input.stagingNativePolicySha256 !== ready.policySha256) throw new Error();
+      stagingAcceptance = await runStagingNativeAcceptance({ spawner, policy, policySha256: ready.policySha256 });
+    } else if (input.stagingNativePolicySha256 !== undefined) throw new Error();
     if (unhealthy) throw new Error();
     accepting = true;
     const options: EngineHostOptions = { spawner, owners: processOwners, chunks: processChunks,
       initialization: { identity: program.identity, imports: program.imports, streams }, timeoutMs: 5 * 60_000 };
-    return { options, checkReady, close };
+    return { options, checkReady, close, ...(stagingAcceptance ? { stagingAcceptance } : {}) };
   } catch { await close().catch(() => {}); throw new Error("Confined analysis unavailable"); }
 }

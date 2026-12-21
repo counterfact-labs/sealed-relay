@@ -1,6 +1,14 @@
 import { snapshotSettings, type JobSettings } from "@counterfact-labs/analysis-core/settings";
+import { z } from "zod";
 export { fileScopeEnabled, multiEntryEnabled, scopeChoicesEnabled } from "@counterfact-labs/analysis-core/settings";
 export type { JobSettings } from "@counterfact-labs/analysis-core/settings";
+
+export class ProjectKeyMigrationError extends Error {
+  readonly reason = "invalid_configuration";
+  constructor() {
+    super('CF_PROJECT_KEY_MIGRATION must be "new" or an earlier project ID from the Counterfact console. Check the value and run the analysis again.');
+  }
+}
 
 /** Preview discovery and saved-list admission share the same rollback choice. */
 export function filesPreviewEnabled(settings: { CF_FILES_PREVIEW?: string } = process.env): boolean {
@@ -51,12 +59,16 @@ export function readSelectionSettings(env: JobSettings = process.env, options: {
   return saved;
 }
 
-export function readTransportSettings(env: JobSettings = process.env) {
+export function readTransportSettings(env: JobSettings = process.env, options: { projectMigration?: boolean } = {}) {
+  const migration = options.projectMigration === false ? undefined : env.CF_PROJECT_KEY_MIGRATION?.trim().toLowerCase();
+  if (migration !== undefined && migration !== "new" && !z.uuid().safeParse(migration).success) throw new ProjectKeyMigrationError();
   return Object.freeze({ CF_LOCAL_RELAY: env.CF_LOCAL_RELAY, CF_RELAY_DEV: env.CF_RELAY_DEV, ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
     CF_LATE_RESEND: lateResendEnabled(env) ? "1" : "0",
-    ...Object.fromEntries(["CF_LOCAL_RESULTS_KEEP", "CF_FILES_PREVIEW", "CF_CLI_TRANSPORT_ERRORS", "CF_LOCAL_RESULTS_RETRY", "CF_RELAY_URL", "CF_CONSOLE_URL", "CF_CONSOLE_TOKEN", "CF_RELAY_DEV_TRUST", "CF_RELAY_DEV_BUNDLE", "CF_RELAY_DEV_RELEASE"].filter(key => env[key] !== undefined).map(key => [key, env[key]])) }) as
+    ...(migration === undefined ? {} : { CF_PROJECT_KEY_MIGRATION: migration }),
+    ...Object.fromEntries(["CF_PROJECT_KEY", "CF_LOCAL_RESULTS_KEEP", "CF_FILES_PREVIEW", "CF_CLI_TRANSPORT_ERRORS", "CF_LOCAL_RESULTS_RETRY", "CF_RELAY_URL", "CF_CONSOLE_URL", "CF_CONSOLE_TOKEN", "CF_RELAY_DEV_TRUST", "CF_RELAY_DEV_BUNDLE", "CF_RELAY_DEV_RELEASE"].filter(key => env[key] !== undefined).map(key => [key, env[key]])) }) as
     Readonly<{ CF_FILES_PREVIEW?: string; CF_LOCAL_RELAY?: string; CF_RELAY_DEV?: string; ANTHROPIC_API_KEY?: string; CF_RELAY_URL?: string;
       CF_CONSOLE_URL?: string; CF_CONSOLE_TOKEN?: string; CF_LATE_RESEND?: string; CF_LOCAL_RESULTS_KEEP?: string; CF_LOCAL_RESULTS_RETRY?: string; CF_CLI_TRANSPORT_ERRORS?: string;
+      CF_PROJECT_KEY?: string; CF_PROJECT_KEY_MIGRATION?: string;
       CF_RELAY_DEV_TRUST?: string; CF_RELAY_DEV_BUNDLE?: string; CF_RELAY_DEV_RELEASE?: string }>;
 }
 
@@ -66,6 +78,12 @@ export function lateResendEnabled(settings: JobSettings): boolean {
   const value = settings.CF_LATE_RESEND;
   if (value !== undefined && value !== "0" && value !== "1") throw new Error("CF_LATE_RESEND must be 0 or 1.");
   return value !== "0";
+}
+
+export function readMcpBackground(value: string | undefined): "0" | "1" {
+  const choice = value ?? "1";
+  if (choice !== "0" && choice !== "1") throw new Error("CF_MCP_BACKGROUND must be 0 or 1.");
+  return choice;
 }
 
 export function readSkippedFilesSetting(value: string | undefined): "0" | "1" {
@@ -90,7 +108,7 @@ export function captureArchitectureSettings(settings: JobSettings, transport: Pi
 
 /** Only creation fills defaults; continuation consumes its saved snapshot unchanged. */
 export function newRunSettings(caller?: JobSettings, env: JobSettings = process.env): JobSettings {
-  const inherited = Object.fromEntries(["CF_FINDING_NAME_GROUNDING", "CF_DEFINITION_PARTS"].map(name => {
+  const inherited = Object.fromEntries(["CF_FINDING_NAME_GROUNDING", "CF_DEFINITION_PARTS", "CF_PROPOSAL_FILES"].map(name => {
     const value = caller?.[name] ?? env[name] ?? "1";
     if (value !== "0" && value !== "1") throw new Error(`${name} must be 0 or 1.`);
     return [name, value];
@@ -114,6 +132,10 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
   const refuseTooLarge = caller?.CF_REFUSE_TOO_LARGE ?? env.CF_REFUSE_TOO_LARGE ?? "1";
   // Inherit operator safety switches when integrations supply only analysis settings.
   const committedOnly = caller?.CF_LOCAL_COMMITTED_ONLY ?? env.CF_LOCAL_COMMITTED_ONLY;
+  const batchBlobs = caller?.CF_LOCAL_BATCH_BLOBS ?? env.CF_LOCAL_BATCH_BLOBS;
+  const agentHiddenDirs = caller?.CF_AGENT_HIDDEN_DIRS ?? env.CF_AGENT_HIDDEN_DIRS;
+  const secretPreflight = caller?.CF_SECRET_PREFLIGHT ?? env.CF_SECRET_PREFLIGHT;
+  const secretTestSkip = caller?.CF_SECRET_TEST_SKIP ?? env.CF_SECRET_TEST_SKIP;
   // Older saved settings and replay recordings still contain this inert field.
   const gitignoreOutput = caller?.CF_LOCAL_GITIGNORE_OUTPUT ?? env.CF_LOCAL_GITIGNORE_OUTPUT;
   const chooseAgent = caller?.CF_CHOOSE_AGENT ?? env.CF_CHOOSE_AGENT;
@@ -131,7 +153,7 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
     CF_PYTHON_SRC_IMPORTS: caller?.CF_PYTHON_SRC_IMPORTS ?? env.CF_PYTHON_SRC_IMPORTS,
     CF_MULTI_ENTRY: caller?.CF_MULTI_ENTRY ?? env.CF_MULTI_ENTRY,
     CF_LOCAL_IMPORT_RESOLUTION: caller?.CF_LOCAL_IMPORT_RESOLUTION ?? env.CF_LOCAL_IMPORT_RESOLUTION });
-  for (const [name, value] of Object.entries({ CF_LOCAL_COMMITTED_ONLY: committedOnly,
+  for (const [name, value] of Object.entries({ CF_LOCAL_COMMITTED_ONLY: committedOnly, CF_LOCAL_BATCH_BLOBS: batchBlobs, CF_SECRET_PREFLIGHT: secretPreflight, CF_SECRET_TEST_SKIP: secretTestSkip,
     CF_LOCAL_GITIGNORE_OUTPUT: gitignoreOutput, CF_CHOOSE_AGENT: chooseAgent, CF_FINDING_AUDIENCE: findingAudience,
     CF_RELAY_ANALYSIS: relayAnalysis, CF_COST_FINDINGS: costFindings, CF_COST_CURVE: costCurve, CF_REQUEST_ESTIMATES: requestEstimates, CF_REQUEST_FRAME_BUDGET: frameBudget, ...fixing })) {
     if (value !== undefined && value !== "0" && value !== "1") throw new Error(`${name} must be 0 or 1.`);
@@ -147,6 +169,10 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
     ...(relayAnalysis === undefined ? {} : { CF_RELAY_ANALYSIS: relayAnalysis }),
     ...(architecture === undefined ? {} : { CF_LOCAL_ARCHITECTURE: architecture }),
     ...(committedOnly === undefined ? {} : { CF_LOCAL_COMMITTED_ONLY: committedOnly }),
+    ...(batchBlobs === undefined ? {} : { CF_LOCAL_BATCH_BLOBS: batchBlobs }),
+    ...(agentHiddenDirs === undefined ? {} : { CF_AGENT_HIDDEN_DIRS: agentHiddenDirs }),
+    ...(secretPreflight === undefined ? {} : { CF_SECRET_PREFLIGHT: secretPreflight }),
+    ...(secretTestSkip === undefined ? {} : { CF_SECRET_TEST_SKIP: secretTestSkip }),
     ...(gitignoreOutput === undefined ? {} : { CF_LOCAL_GITIGNORE_OUTPUT: gitignoreOutput }),
     ...(chooseAgent === undefined ? {} : { CF_CHOOSE_AGENT: chooseAgent }),
     ...(findingAudience === undefined ? {} : { CF_FINDING_AUDIENCE: findingAudience }),
@@ -160,9 +186,9 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
 
 /** The installed command selects the relay; source-only switches remain on the development runner. */
 export function readCliSettings(env: JobSettings = process.env, emailSignIn?: boolean) {
-  return Object.freeze({ settings: newRunSettings(undefined, env), transport: readTransportSettings(env),
+  return Object.freeze({ settings: newRunSettings(undefined, env), transport: readTransportSettings(env, { projectMigration: false }),
     baseUrl: env.COUNTERFACT_URL ?? env.CF_CONSOLE_URL, emailSignIn: emailSignIn ?? readEmailSignIn(env),
-    signInVersionCheck: env.CF_CLI_SIGN_IN_VERSION_CHECK !== "0" });
+    mcpBackground: env.CF_MCP_BACKGROUND, signInVersionCheck: env.CF_CLI_SIGN_IN_VERSION_CHECK !== "0" });
 }
 export type CliSettings = ReturnType<typeof readCliSettings>;
 

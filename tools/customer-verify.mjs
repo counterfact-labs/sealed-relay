@@ -6,7 +6,7 @@ var __export = (target2, all) => {
 
 // scripts/relay/public/customer-verify.mjs
 import { readFile, writeFile } from "node:fs/promises";
-import { createHash as createHash2, randomBytes } from "node:crypto";
+import { createHash as createHash3, randomBytes as randomBytes2 } from "node:crypto";
 import { request } from "node:https";
 import { resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19753,6 +19753,206 @@ function stableStringify(value) {
   return JSON.stringify(stableClone(value));
 }
 
+// transport/base64url.ts
+function decodeBase64url(value) {
+  if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error();
+  const bytes = Buffer.from(value, "base64url");
+  if (bytes.toString("base64url") !== value) throw new Error();
+  return bytes;
+}
+
+// contract/runtime-environment.ts
+var BASE_CERTIFICATE_FILE = "/etc/ssl/certs/ca-certificates.crt";
+var runtimeIdentities = Object.freeze({ loader: 65532, engine: 65533 });
+var fixedValues = Object.freeze({ SSL_CERT_FILE: BASE_CERTIFICATE_FILE });
+var relayRawClockSetting = Object.freeze({ name: "COUNTERFACT_RELAY_RAW_CLOCK", value: "1" });
+var allowedRuntimeOverrides = Object.freeze({
+  [relayRawClockSetting.name]: relayRawClockSetting.value
+});
+function allowsRuntimeOverrides(overrides) {
+  return Object.entries(overrides).every(([name2, value]) => Object.hasOwn(allowedRuntimeOverrides, name2) && allowedRuntimeOverrides[name2] === value);
+}
+var runtimeEnvironmentPolicy = Object.freeze({
+  fixedValues,
+  forwardedValues: Object.entries(allowedRuntimeOverrides).map(([name2, value]) => `${name2}=${value}`),
+  forbiddenPrefixes: ["CF_RELAY_", "ANTHROPIC_", "GOOGLE_AUTH_", "LD_"],
+  forbiddenNames: [
+    "GOOGLE_APPLICATION_CREDENTIALS",
+    "NODE_OPTIONS",
+    "NODE_V8_COVERAGE",
+    "NODE_COMPILE_CACHE",
+    "NODE_REDIRECT_WARNINGS",
+    "NODE_DEBUG",
+    "NODE_DEBUG_NATIVE",
+    "NODE_USE_ENV_PROXY",
+    "NODE_EXTRA_CA_CERTS",
+    "NODE_TLS_REJECT_UNAUTHORIZED",
+    "SSL_CERT_DIR",
+    "GLIBC_TUNABLES",
+    "GCONV_PATH"
+  ],
+  forbiddenNamesIgnoringCase: ["http_proxy", "https_proxy", "all_proxy"]
+});
+var reviewedNativeImageEnvironment = Object.freeze([
+  "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+  `SSL_CERT_FILE=${BASE_CERTIFICATE_FILE}`,
+  "NODE_ENV=production",
+  "TMPDIR=/tmp"
+]);
+var reviewedNativeImageDefaults = Object.freeze(Object.fromEntries(reviewedNativeImageEnvironment.map((entry) => {
+  const split = entry.indexOf("=");
+  return [entry.slice(0, split), entry.slice(split + 1)];
+})));
+function checkRuntimeEnvironment(env) {
+  for (const name2 of Object.keys(env)) {
+    const value = env[name2];
+    if (value === void 0 || value === "") continue;
+    if (fixedValues[name2] !== void 0) {
+      if (value !== fixedValues[name2]) throw new Error();
+      continue;
+    }
+    if (runtimeEnvironmentPolicy.forbiddenPrefixes.some((prefix) => name2.startsWith(prefix)) || runtimeEnvironmentPolicy.forbiddenNamesIgnoringCase.includes(name2.toLowerCase()) || runtimeEnvironmentPolicy.forbiddenNames.includes(name2)) throw new Error();
+  }
+}
+
+// contract/attestation.ts
+var compactJwtPattern = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+var hexChallenge = external_exports.string().length(64).regex(/^[0-9a-f]+$/);
+var PRODUCTION_EVIDENCE_VERSION = 1;
+var RELAY_CHANNEL_AUDIENCE = "https://relay.counterfactlabs.com";
+var RELAY_PORT = 8443;
+var RELAY_URL = `${RELAY_CHANNEL_AUDIENCE}:${RELAY_PORT}`;
+var RELAY_HEALTH_PATH = "/health";
+var RELAY_HEALTH_URL = `${RELAY_URL}${RELAY_HEALTH_PATH}`;
+var GOOGLE_ATTESTATION_ISSUER = "https://confidentialcomputing.googleapis.com";
+var MAX_ATTESTATION_BYTES = 32 * 1024;
+var attestationChallenge = external_exports.object({
+  version: external_exports.literal(PRODUCTION_EVIDENCE_VERSION),
+  challenge: hexChallenge
+}).strict();
+var productionEvidence = external_exports.object({
+  version: external_exports.literal(PRODUCTION_EVIDENCE_VERSION),
+  token: external_exports.string().max(MAX_ATTESTATION_BYTES).regex(compactJwtPattern)
+}).strict();
+var evidenceBinding = external_exports.object({
+  audience: external_exports.string().min(1).max(256).regex(/^[A-Za-z0-9:/._-]+$/),
+  nonces: external_exports.array(external_exports.string().min(1).max(74).regex(/^[A-Za-z0-9_:-]+$/)).min(1).max(6)
+}).strict();
+var googleAttestationClaims = external_exports.object({
+  iss: external_exports.literal(GOOGLE_ATTESTATION_ISSUER),
+  aud: external_exports.string(),
+  sub: external_exports.string(),
+  iat: external_exports.number().int(),
+  nbf: external_exports.number().int(),
+  exp: external_exports.number().int(),
+  eat_nonce: external_exports.union([external_exports.string(), external_exports.array(external_exports.string()).min(1).max(6)]),
+  secboot: external_exports.literal(true),
+  dbgstat: external_exports.literal("disabled-since-boot"),
+  oemid: external_exports.literal(11129),
+  hwmodel: external_exports.string(),
+  swname: external_exports.literal("CONFIDENTIAL_SPACE"),
+  swversion: external_exports.array(external_exports.string()).length(1),
+  google_service_accounts: external_exports.array(external_exports.string()).min(1),
+  development: external_exports.never().optional(),
+  identity: external_exports.never().optional(),
+  submods: external_exports.object({
+    confidential_space: external_exports.object({
+      support_attributes: external_exports.array(external_exports.string()),
+      monitoring_enabled: external_exports.object({ memory: external_exports.literal(false) }).passthrough()
+    }).passthrough(),
+    container: external_exports.object({
+      image_digest: external_exports.string().regex(/^sha256:[0-9a-f]{64}$/),
+      image_signatures: external_exports.array(external_exports.object({
+        key_id: external_exports.string(),
+        signature: external_exports.string().min(1),
+        signature_algorithm: external_exports.literal("RSASSA_PSS_SHA256")
+      }).passthrough()).min(1),
+      // Google omits override claims when nothing was overridden; only the owned clock rollback setting is allowed.
+      cmd_override: external_exports.array(external_exports.unknown()).length(0).optional(),
+      env_override: external_exports.record(external_exports.string(), external_exports.string()).refine(allowsRuntimeOverrides).optional(),
+      // Real tokens list the container's own environment; the relay's start-up rule decides which settings are allowed.
+      env: external_exports.record(external_exports.string(), external_exports.string()).refine((env) => {
+        try {
+          checkRuntimeEnvironment(env);
+          return true;
+        } catch {
+          return false;
+        }
+      })
+    }).passthrough()
+  }).passthrough()
+}).passthrough();
+var observedAttestationClaims = googleAttestationClaims.extend({
+  dbgstat: external_exports.string(),
+  submods: googleAttestationClaims.shape.submods.extend({
+    container: googleAttestationClaims.shape.submods.shape.container.extend({
+      image_signatures: external_exports.array(googleAttestationClaims.shape.submods.shape.container.shape.image_signatures.element),
+      cmd_override: external_exports.array(external_exports.unknown()).optional(),
+      env_override: external_exports.record(external_exports.string(), external_exports.unknown()).optional()
+    })
+  })
+});
+var probeAttestationClaims = observedAttestationClaims.extend({
+  submods: observedAttestationClaims.shape.submods.extend({
+    confidential_space: observedAttestationClaims.shape.submods.shape.confidential_space.extend({
+      support_attributes: observedAttestationClaims.shape.submods.shape.confidential_space.shape.support_attributes.default([])
+    }),
+    container: observedAttestationClaims.shape.submods.shape.container.extend({
+      image_signatures: observedAttestationClaims.shape.submods.shape.container.shape.image_signatures.default([])
+    })
+  })
+});
+var attestationClaims = external_exports.object({
+  iss: external_exports.string().url(),
+  /** The relay image's digest. Must be one we published. */
+  imageDigest: external_exports.string().regex(/^sha256:[0-9a-f]{64}$/),
+  /** Hash of the relay's channel public key, so the token is bound to this connection. */
+  channelKeyHash: external_exports.string().regex(/^[0-9a-f]{64}$/),
+  exp: external_exports.number().int(),
+  iat: external_exports.number().int()
+}).passthrough();
+
+// contract/staging-carrier-payload.ts
+var STAGING_NATIVE_REPORT_MAX_BYTES = 16 * 1024;
+var stagingNativeReportPayload = external_exports.object({
+  reportJson: external_exports.string().max(STAGING_NATIVE_REPORT_MAX_BYTES).refine((value) => Buffer.byteLength(value) <= STAGING_NATIVE_REPORT_MAX_BYTES),
+  sha256: external_exports.string().regex(/^[a-f0-9]{64}$/)
+}).strict();
+var stagingCarrierPayload = external_exports.object({
+  version: external_exports.literal(1),
+  pki: productionEvidence.shape.token,
+  oidc: productionEvidence.shape.token,
+  nativeReport: stagingNativeReportPayload.optional()
+}).strict();
+var framingBytes = Buffer.byteLength(JSON.stringify({
+  version: 1,
+  pki: "",
+  oidc: "",
+  nativeReport: { reportJson: "", sha256: "0".repeat(64) }
+}));
+var STAGING_CARRIER_PAYLOAD_MAX_BYTES = 2 * MAX_ATTESTATION_BYTES + 6 * STAGING_NATIVE_REPORT_MAX_BYTES + framingBytes;
+
+// contract/private-carrier.ts
+var hash2 = external_exports.string().regex(/^[a-f0-9]{64}$/);
+var encoded = (max, length) => external_exports.string().max(Math.ceil(max * 4 / 3)).refine((value) => {
+  try {
+    const bytes = decodeBase64url(value);
+    return bytes.length <= max && (length === void 0 || bytes.length === length);
+  } catch {
+    return false;
+  }
+});
+var privateCarrier = external_exports.object({
+  version: external_exports.literal(1),
+  algorithm: external_exports.literal("RSA-OAEP-256+A256GCM"),
+  recipientSha256: hash2,
+  bindingSha256: hash2,
+  wrappedKey: encoded(512),
+  iv: encoded(12, 12),
+  ciphertext: encoded(STAGING_CARRIER_PAYLOAD_MAX_BYTES),
+  tag: encoded(16, 16)
+}).strict();
+
 // packages/core/src/contracts/selection-paths.ts
 var selectionPathSchema = external_exports.string().min(1).max(4096).regex(/^(?![A-Za-z]:)[^\\\p{C}\p{Zl}\p{Zp}]+$/u).refine((path2) => path2.split("/").every((part) => part !== "" && part !== "." && part !== ".."));
 var snapshotIdSchema = external_exports.string().min(1).max(256).regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u);
@@ -19889,6 +20089,7 @@ var analysisSelectionResultSchema = external_exports.discriminatedUnion("kind", 
 // packages/core/src/contracts/analysis-planning.ts
 var paths2 = external_exports.array(selectionPathSchema).max(ANALYSIS_SELECTION_LIMITS.files);
 var analysisPlanningSchema = external_exports.discriminatedUnion("kind", [
+  external_exports.strictObject({ kind: external_exports.literal("ci_setup") }),
   external_exports.strictObject({ kind: external_exports.literal("files"), paths: paths2 }),
   external_exports.strictObject({
     kind: external_exports.literal("folder"),
@@ -20184,6 +20385,16 @@ var fixFactsSchema = external_exports.object({
   delta: fixDeltaSchema.nullable()
 });
 
+// packages/core/src/findings/presentation.ts
+function findingWording(input2) {
+  const { headline, ifLeft } = input2;
+  if (typeof headline !== "string" || typeof ifLeft !== "string") return null;
+  if (![headline, ifLeft].every((line4) => line4.trim() && !/[\r\n\u2028\u2029\u2014]/u.test(line4))) return null;
+  const consequence = ifLeft.replace(/\d+(?:[.,]\d+)*/g, "").trim();
+  if (/[.!?][\s\u0022'\u201d\u2019)\]]*\S/u.test(consequence)) return null;
+  return { headline, ifLeft };
+}
+
 // packages/core/src/contracts/finding-activity.ts
 var findingActivitySchema = external_exports.strictObject({
   state: external_exports.enum(["active", "dead", "switched_off"]),
@@ -20303,8 +20514,9 @@ var intakeFinding = external_exports.strictObject({
   activity: fields.activity,
   audience: fields.audience,
   siteRepo: nonblankText.nullable(),
-  sourceNotes: sourceNotes.nullable().optional()
-}).refine((value) => shortFindingFields(value));
+  sourceNotes: sourceNotes.nullable().optional(),
+  ...wording
+}).refine((value) => shortFindingFields(value)).refine((value) => value.headline === void 0 && value.ifLeft === void 0 || findingWording(value) !== null);
 var resultCheckFinding = publicFinding.superRefine((finding, context2) => {
   let freeTextBytes = 0;
   function check2(value, path2) {
@@ -20478,14 +20690,14 @@ var publicReportSchema = external_exports.strictObject({
 
 // packages/core/src/analysis/check-fix/types.ts
 var text2 = external_exports.string().refine((value) => value.trim().length > 0);
-var hash2 = external_exports.string().regex(/^[a-f0-9]{64}$/);
+var hash3 = external_exports.string().regex(/^[a-f0-9]{64}$/);
 var integer2 = external_exports.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
 var location = { repo: snapshotIdSchema, path: selectionPathSchema };
 var checkFixEvidenceSchema = external_exports.strictObject({ ...location, line: integer2.min(1), quote: text2 });
 var checkFixFindingSchema = external_exports.strictObject({
   findingId: snapshotIdSchema,
   seq: integer2.min(1),
-  evidenceHash: hash2,
+  evidenceHash: hash3,
   finding: external_exports.strictObject({
     title: text2,
     cause: text2,
@@ -20493,7 +20705,7 @@ var checkFixFindingSchema = external_exports.strictObject({
     targets: external_exports.array(external_exports.strictObject(location))
   })
 });
-var checkFixFileSchema = external_exports.strictObject({ ...location, hash: hash2, size: integer2, complete: external_exports.boolean() });
+var checkFixFileSchema = external_exports.strictObject({ ...location, hash: hash3, size: integer2, complete: external_exports.boolean() });
 function uniqueFiles(files2) {
   return new Set(files2.map((file3) => JSON.stringify([file3.repo, file3.path]))).size === files2.length;
 }
@@ -20501,7 +20713,7 @@ var checkFixFilesSchema = external_exports.array(checkFixFileSchema).refine(uniq
 var checkFixInputSchema = external_exports.strictObject({
   ...checkFixFindingSchema.shape,
   projectId: snapshotIdSchema,
-  filesHash: hash2,
+  filesHash: hash3,
   files: external_exports.array(checkFixFileSchema.extend({ text: external_exports.string() })).refine(uniqueFiles)
 });
 var checkFixVerdictSchema = external_exports.strictObject({
@@ -20590,6 +20802,7 @@ var ANALYSIS_SETTING_NAMES = Object.freeze([
   "CF_IMPORT_OUTSIDE_LOADERS",
   "CF_SECRET_SCAN",
   "CF_RESPECT_GITIGNORE",
+  "CF_AGENT_HIDDEN_DIRS",
   "CF_IMPORT_COVERAGE",
   "CF_IMPORT_FRAMEWORK_GRAPH",
   "CF_IMPORT_LEXICAL_FACTS",
@@ -20612,7 +20825,11 @@ var ANALYSIS_SETTING_NAMES = Object.freeze([
   "CF_CONFIGURATION_GUIDE_PROMPT",
   "CF_CHOOSE_AGENT",
   "CF_IMPORT_PROPOSAL",
+  "CF_PROPOSAL_FILES",
   "CF_LOCAL_COMMITTED_ONLY",
+  "CF_LOCAL_BATCH_BLOBS",
+  "CF_SECRET_PREFLIGHT",
+  "CF_SECRET_TEST_SKIP",
   "CF_LOCAL_GITIGNORE_OUTPUT",
   "CF_LOCAL_ARCHITECTURE",
   "CF_REFUSE_TOO_LARGE",
@@ -20633,22 +20850,24 @@ var ANALYSIS_SETTING_NAMES = Object.freeze([
   "CF_WHAT_CHANGED",
   "CF_FINDING_DECLINE",
   "CF_REPOSITORY_PROJECTS",
+  "CF_REPOSITORY_FILE_IDENTITY",
   "CF_DEFINITION_PARTS",
-  "CF_FINDING_NAME_GROUNDING"
+  "CF_FINDING_NAME_GROUNDING",
+  "CF_MODEL_DECLINED_MESSAGE"
 ]);
-var engineSettingNames = ANALYSIS_SETTING_NAMES.filter((name2) => name2 !== "CF_ARCHIVE_LIMITS" && name2 !== "CF_RESULT_SAFETY_CHECK" && name2 !== "CF_LOCAL_COMMITTED_ONLY" && name2 !== "CF_LOCAL_GITIGNORE_OUTPUT" && name2 !== "CF_LOCAL_ARCHITECTURE" && name2 !== "CF_COST_CURVE" && name2 !== "CF_FILE_SCOPE" && name2 !== "CF_SCOPE_CHOICES" && name2 !== "CF_LOCAL_IMPORT_RESOLUTION" && name2 !== "CF_PYTHON_SRC_IMPORTS" && name2 !== "CF_MULTI_ENTRY" && name2 !== "CF_RELAY_ANALYSIS" && name2 !== "CF_CHECK_FIX" && name2 !== "CF_WHAT_CHANGED" && name2 !== "CF_FINDING_DECLINE");
-var requestSettingNames = engineSettingNames.filter((name2) => name2 !== "CF_FIX_RULE_REUSE" && name2 !== "CF_CODE_SCAN_PRIORITY" && name2 !== "CF_RAISED_READ_LIMITS" && name2 !== "CF_AUTO_SPLIT" && name2 !== "CF_CROSS_FOLDER_AGENTS" && name2 !== "CF_FOLDER_PARTS" && name2 !== "CF_SKIPPED_FILES" && name2 !== "CF_PART_FILES" && name2 !== "CF_REQUEST_ESTIMATES" && name2 !== "CF_REQUEST_FRAME_BUDGET" && name2 !== "CF_IMPORT_OUTSIDE_LOADERS" && name2 !== "CF_SECRET_SCAN" && name2 !== "CF_RESPECT_GITIGNORE" && name2 !== "CF_IMPORT_COVERAGE" && name2 !== "CF_IMPORT_FRAMEWORK_GRAPH" && name2 !== "CF_IMPORT_LEXICAL_FACTS" && name2 !== "CF_IMPORT_PROMPT_FIELDS" && name2 !== "CF_IMPORT_YAML_FLOW_LISTS" && name2 !== "CF_IMPORT_MANIFEST" && name2 !== "CF_IMPORT_SCOPED_SCAN" && name2 !== "CF_REFUSE_TOO_LARGE" && name2 !== "CF_IMPORT_SCOPES" && name2 !== "CF_IMPORT_AGENT_PAGES" && name2 !== "CF_IMPORT_INCLUDE_EXAMPLES" && name2 !== "CF_IMPORT_WEAK_CODE_FALLBACK" && name2 !== "CF_IMPORT_GUIDES_AS_PROMPT" && name2 !== "CF_CONFIGURATION_GUIDE_PROMPT" && name2 !== "CF_CHOOSE_AGENT" && name2 !== "CF_IMPORT_PROPOSAL" && name2 !== "CF_FINDING_AUDIENCE" && name2 !== "CF_MECHANICAL_CHECKS" && name2 !== "CF_COST_FINDINGS" && name2 !== "CF_NOT_ACTIVE_GROUP" && name2 !== "CF_FINDING_TOOL_RECALL" && name2 !== "CF_CODE_PROMPT_SENT" && name2 !== "CF_REPOSITORY_PROJECTS" && name2 !== "CF_HISTORY_CONTEXT" && name2 !== "CF_DEFINITION_PARTS" && name2 !== "CF_FINDING_NAME_GROUNDING" && name2 !== "CF_SOURCE_NOTES_VALID");
-var identitySettingNames = ANALYSIS_SETTING_NAMES.filter((name2) => name2 !== "CF_RELAY_ANALYSIS" && name2 !== "CF_COST_CURVE" && name2 !== "CF_REPOSITORY_PROJECTS");
+var engineSettingNames = ANALYSIS_SETTING_NAMES.filter((name2) => name2 !== "CF_ARCHIVE_LIMITS" && name2 !== "CF_RESULT_SAFETY_CHECK" && name2 !== "CF_LOCAL_COMMITTED_ONLY" && name2 !== "CF_LOCAL_BATCH_BLOBS" && name2 !== "CF_SECRET_PREFLIGHT" && name2 !== "CF_SECRET_TEST_SKIP" && name2 !== "CF_LOCAL_GITIGNORE_OUTPUT" && name2 !== "CF_LOCAL_ARCHITECTURE" && name2 !== "CF_COST_CURVE" && name2 !== "CF_FILE_SCOPE" && name2 !== "CF_SCOPE_CHOICES" && name2 !== "CF_LOCAL_IMPORT_RESOLUTION" && name2 !== "CF_PYTHON_SRC_IMPORTS" && name2 !== "CF_MULTI_ENTRY" && name2 !== "CF_RELAY_ANALYSIS" && name2 !== "CF_CHECK_FIX" && name2 !== "CF_WHAT_CHANGED" && name2 !== "CF_FINDING_DECLINE");
+var requestSettingNames = engineSettingNames.filter((name2) => name2 !== "CF_FIX_RULE_REUSE" && name2 !== "CF_CODE_SCAN_PRIORITY" && name2 !== "CF_RAISED_READ_LIMITS" && name2 !== "CF_AUTO_SPLIT" && name2 !== "CF_CROSS_FOLDER_AGENTS" && name2 !== "CF_FOLDER_PARTS" && name2 !== "CF_SKIPPED_FILES" && name2 !== "CF_PART_FILES" && name2 !== "CF_REQUEST_ESTIMATES" && name2 !== "CF_REQUEST_FRAME_BUDGET" && name2 !== "CF_IMPORT_OUTSIDE_LOADERS" && name2 !== "CF_SECRET_SCAN" && name2 !== "CF_RESPECT_GITIGNORE" && name2 !== "CF_AGENT_HIDDEN_DIRS" && name2 !== "CF_IMPORT_COVERAGE" && name2 !== "CF_IMPORT_FRAMEWORK_GRAPH" && name2 !== "CF_IMPORT_LEXICAL_FACTS" && name2 !== "CF_IMPORT_PROMPT_FIELDS" && name2 !== "CF_IMPORT_YAML_FLOW_LISTS" && name2 !== "CF_IMPORT_MANIFEST" && name2 !== "CF_IMPORT_SCOPED_SCAN" && name2 !== "CF_REFUSE_TOO_LARGE" && name2 !== "CF_IMPORT_SCOPES" && name2 !== "CF_IMPORT_AGENT_PAGES" && name2 !== "CF_IMPORT_INCLUDE_EXAMPLES" && name2 !== "CF_IMPORT_WEAK_CODE_FALLBACK" && name2 !== "CF_IMPORT_GUIDES_AS_PROMPT" && name2 !== "CF_CONFIGURATION_GUIDE_PROMPT" && name2 !== "CF_CHOOSE_AGENT" && name2 !== "CF_PROPOSAL_FILES" && name2 !== "CF_IMPORT_PROPOSAL" && name2 !== "CF_FINDING_AUDIENCE" && name2 !== "CF_MECHANICAL_CHECKS" && name2 !== "CF_COST_FINDINGS" && name2 !== "CF_NOT_ACTIVE_GROUP" && name2 !== "CF_FINDING_TOOL_RECALL" && name2 !== "CF_CODE_PROMPT_SENT" && name2 !== "CF_REPOSITORY_PROJECTS" && name2 !== "CF_MODEL_DECLINED_MESSAGE" && name2 !== "CF_HISTORY_CONTEXT" && name2 !== "CF_DEFINITION_PARTS" && name2 !== "CF_FINDING_NAME_GROUNDING" && name2 !== "CF_SOURCE_NOTES_VALID" && name2 !== "CF_REPOSITORY_FILE_IDENTITY");
+var identitySettingNames = ANALYSIS_SETTING_NAMES.filter((name2) => name2 !== "CF_RELAY_ANALYSIS" && name2 !== "CF_SECRET_PREFLIGHT" && name2 !== "CF_SECRET_TEST_SKIP" && name2 !== "CF_PROPOSAL_FILES" && name2 !== "CF_COST_CURVE" && name2 !== "CF_REPOSITORY_PROJECTS" && name2 !== "CF_LOCAL_BATCH_BLOBS" && name2 !== "CF_MODEL_DECLINED_MESSAGE");
 var requestAnalysisSettings = external_exports.partialRecord(external_exports.enum(requestSettingNames), external_exports.string());
 var analysisSettings = external_exports.partialRecord(external_exports.enum(engineSettingNames), external_exports.string());
 var string6 = external_exports.string();
 var count3 = external_exports.number().int().nonnegative().safe();
 var line3 = external_exports.number().int().positive().safe();
-var analysisFailureCode = external_exports.enum(["bad_request", "folder_too_large", "unavailable", "reservation", "leak_refused", "cancelled", "relay_frame_too_large", "model_answer_invalid", "relay_protocol_invalid"]);
+var analysisFailureCode = external_exports.enum(["bad_request", "folder_too_large", "unavailable", "reservation", "leak_refused", "cancelled", "relay_frame_too_large", "model_answer_invalid", "relay_protocol_invalid", "model_declined"]);
 var ANALYSIS_DATA_FRAME_BYTES = 1024 * 1024;
 var version3 = string6.min(1).max(128);
 var id2 = string6.regex(/^[a-zA-Z0-9][a-zA-Z0-9._:-]{0,127}$/);
-var hash3 = analysisSourceHash;
+var hash4 = analysisSourceHash;
 var identity = {
   protocol: external_exports.literal(ANALYSIS_PROTOCOL),
   analysisId: external_exports.uuid(),
@@ -20666,10 +20885,10 @@ function dataFrame(schema) {
     }
   }).pipe(schema);
 }
-var analysisFile = external_exports.strictObject({ id: id2, path: analysisSourcePath, size: count3, hash: hash3 });
+var analysisFile = external_exports.strictObject({ id: id2, path: analysisSourcePath, size: count3, hash: hash4 });
 var files = external_exports.array(analysisFile).refine((values2) => new Set(values2.map((file3) => file3.id)).size === values2.length && new Set(values2.map((file3) => file3.path)).size === values2.length);
 var analysisManifest = external_exports.strictObject({
-  snapshot: hash3,
+  snapshot: hash4,
   commit: analysisSourceCommit,
   files,
   entriesVisited: count3.optional(),
@@ -20694,7 +20913,7 @@ var analysisNeedListing = dataFrame(external_exports.strictObject({
 }));
 var analysisAdvance = dataFrame(external_exports.discriminatedUnion("type", [
   external_exports.strictObject({ ...identity, type: external_exports.literal("files"), sequence: count3, files: external_exports.array(external_exports.union([
-    external_exports.strictObject({ id: id2, startByte: count3, text: string6, complete: external_exports.boolean(), hash: hash3 }),
+    external_exports.strictObject({ id: id2, startByte: count3, text: string6, complete: external_exports.boolean(), hash: hash4 }),
     external_exports.strictObject({ id: id2, refused: readRefusal })
   ])).min(1) }),
   external_exports.strictObject({ ...identity, type: external_exports.literal("listing"), sequence: count3, manifest: analysisManifest }),
@@ -20747,22 +20966,27 @@ var resultLimitsSchema = external_exports.strictObject({
 });
 
 // gatekeeper/trust/hardware.ts
+var hostImage = (version5) => ({
+  confidentialImage: `projects/confidential-space-images/global/images/confidential-space-${version5}`,
+  softwareVersions: Object.freeze([version5])
+});
 var target = Object.freeze({
   hwmodel: "GCP_INTEL_TDX",
   computeType: "TDX",
   machine: "c3-standard-4",
-  confidentialImage: "projects/confidential-space-images/global/images/confidential-space-260800"
+  ...hostImage("261200")
 });
+var previousTarget = Object.freeze({ ...target, ...hostImage("260800") });
 var rollback = Object.freeze({
   hwmodel: "GCP_AMD_SEV",
   computeType: "SEV",
   machine: "n2d-standard-2",
-  confidentialImage: target.confidentialImage
+  ...hostImage("260800")
 });
 var hardwareModels = [target.hwmodel, rollback.hwmodel];
 
 // gatekeeper/trust/schema.ts
-var hash4 = external_exports.string().regex(/^[0-9a-f]{64}$/);
+var hash5 = external_exports.string().regex(/^[0-9a-f]{64}$/);
 var workloadHardware = external_exports.enum(hardwareModels);
 
 // transport/kms.ts
@@ -20786,7 +21010,7 @@ function kmsKeyForVersion(value) {
 // contract/engine.ts
 var ENGINE_ABI = 2;
 var ENGINE_SPAWNER_CONTRACT = 2;
-var hash5 = external_exports.string().regex(/^[0-9a-f]{64}$/);
+var hash6 = external_exports.string().regex(/^[0-9a-f]{64}$/);
 var version4 = external_exports.string().min(1).max(128).regex(/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/);
 var engineIdentity = external_exports.strictObject({
   abi: external_exports.literal(ENGINE_ABI),
@@ -20795,8 +21019,8 @@ var engineIdentity = external_exports.strictObject({
   engineVersion: version4,
   coreVersion: version4,
   logicCommit: external_exports.string().regex(/^[0-9a-f]{40}$/),
-  programSha256: hash5,
-  closureSha256: hash5
+  programSha256: hash6,
+  closureSha256: hash6
 });
 var engineKeyPolicy = external_exports.strictObject({
   wrappingKey: external_exports.string().refine((value) => {
@@ -20807,10 +21031,10 @@ var engineKeyPolicy = external_exports.strictObject({
       return false;
     }
   }),
-  workloadPolicySha256: hash5,
+  workloadPolicySha256: hash6,
   hardware: workloadHardware
 });
-var enginePin = engineIdentity.extend({ artifactSha256: hash5, keyPolicy: engineKeyPolicy }).strict();
+var enginePin = engineIdentity.extend({ artifactSha256: hash6, keyPolicy: engineKeyPolicy }).strict();
 var analysisRelease = external_exports.strictObject({ engine: enginePin, wire: analysisCapabilities }).refine((value) => value.wire.protocol === value.engine.protocol && value.wire.engineVersion === value.engine.engineVersion);
 function matchEngineKeyPolicy(keyPolicy, release) {
   const policy = engineKeyPolicy.parse(keyPolicy);
@@ -20852,157 +21076,6 @@ var PLANNED_INPUT_BYTES = 8e5;
 var PASS_CALL_TIMEOUT_MS = 15 * 6e4;
 var RELAY_MAX_FRAME_BYTES = 2 * 1024 * 1024;
 
-// contract/runtime-environment.ts
-var BASE_CERTIFICATE_FILE = "/etc/ssl/certs/ca-certificates.crt";
-var runtimeIdentities = Object.freeze({ loader: 65532, engine: 65533 });
-var fixedValues = Object.freeze({ SSL_CERT_FILE: BASE_CERTIFICATE_FILE });
-var relayRawClockSetting = Object.freeze({ name: "COUNTERFACT_RELAY_RAW_CLOCK", value: "1" });
-var allowedRuntimeOverrides = Object.freeze({
-  [relayRawClockSetting.name]: relayRawClockSetting.value
-});
-function allowsRuntimeOverrides(overrides) {
-  return Object.entries(overrides).every(([name2, value]) => Object.hasOwn(allowedRuntimeOverrides, name2) && allowedRuntimeOverrides[name2] === value);
-}
-var runtimeEnvironmentPolicy = Object.freeze({
-  fixedValues,
-  forwardedValues: Object.entries(allowedRuntimeOverrides).map(([name2, value]) => `${name2}=${value}`),
-  forbiddenPrefixes: ["CF_RELAY_", "ANTHROPIC_", "GOOGLE_AUTH_", "LD_"],
-  forbiddenNames: [
-    "GOOGLE_APPLICATION_CREDENTIALS",
-    "NODE_OPTIONS",
-    "NODE_V8_COVERAGE",
-    "NODE_COMPILE_CACHE",
-    "NODE_REDIRECT_WARNINGS",
-    "NODE_DEBUG",
-    "NODE_DEBUG_NATIVE",
-    "NODE_USE_ENV_PROXY",
-    "NODE_EXTRA_CA_CERTS",
-    "NODE_TLS_REJECT_UNAUTHORIZED",
-    "SSL_CERT_DIR",
-    "GLIBC_TUNABLES",
-    "GCONV_PATH"
-  ],
-  forbiddenNamesIgnoringCase: ["http_proxy", "https_proxy", "all_proxy"]
-});
-var reviewedNativeImageEnvironment = Object.freeze([
-  "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
-  `SSL_CERT_FILE=${BASE_CERTIFICATE_FILE}`,
-  "NODE_ENV=production",
-  "TMPDIR=/tmp"
-]);
-var reviewedNativeImageDefaults = Object.freeze(Object.fromEntries(reviewedNativeImageEnvironment.map((entry) => {
-  const split = entry.indexOf("=");
-  return [entry.slice(0, split), entry.slice(split + 1)];
-})));
-function checkRuntimeEnvironment(env) {
-  for (const name2 of Object.keys(env)) {
-    const value = env[name2];
-    if (value === void 0 || value === "") continue;
-    if (fixedValues[name2] !== void 0) {
-      if (value !== fixedValues[name2]) throw new Error();
-      continue;
-    }
-    if (runtimeEnvironmentPolicy.forbiddenPrefixes.some((prefix) => name2.startsWith(prefix)) || runtimeEnvironmentPolicy.forbiddenNamesIgnoringCase.includes(name2.toLowerCase()) || runtimeEnvironmentPolicy.forbiddenNames.includes(name2)) throw new Error();
-  }
-}
-
-// contract/attestation.ts
-var compactJwtPattern = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
-var hexChallenge = external_exports.string().length(64).regex(/^[0-9a-f]+$/);
-var PRODUCTION_EVIDENCE_VERSION = 1;
-var RELAY_CHANNEL_AUDIENCE = "https://relay.counterfactlabs.com";
-var RELAY_PORT = 8443;
-var RELAY_URL = `${RELAY_CHANNEL_AUDIENCE}:${RELAY_PORT}`;
-var RELAY_HEALTH_PATH = "/health";
-var RELAY_HEALTH_URL = `${RELAY_URL}${RELAY_HEALTH_PATH}`;
-var GOOGLE_ATTESTATION_ISSUER = "https://confidentialcomputing.googleapis.com";
-var MAX_ATTESTATION_BYTES = 32 * 1024;
-var attestationChallenge = external_exports.object({
-  version: external_exports.literal(PRODUCTION_EVIDENCE_VERSION),
-  challenge: hexChallenge
-}).strict();
-var productionEvidence = external_exports.object({
-  version: external_exports.literal(PRODUCTION_EVIDENCE_VERSION),
-  token: external_exports.string().max(MAX_ATTESTATION_BYTES).regex(compactJwtPattern)
-}).strict();
-var evidenceBinding = external_exports.object({
-  audience: external_exports.string().min(1).max(256).regex(/^[A-Za-z0-9:/._-]+$/),
-  nonces: external_exports.array(external_exports.string().min(1).max(74).regex(/^[A-Za-z0-9_:-]+$/)).min(1).max(6)
-}).strict();
-var googleAttestationClaims = external_exports.object({
-  iss: external_exports.literal(GOOGLE_ATTESTATION_ISSUER),
-  aud: external_exports.string(),
-  sub: external_exports.string(),
-  iat: external_exports.number().int(),
-  nbf: external_exports.number().int(),
-  exp: external_exports.number().int(),
-  eat_nonce: external_exports.union([external_exports.string(), external_exports.array(external_exports.string()).min(1).max(6)]),
-  secboot: external_exports.literal(true),
-  dbgstat: external_exports.literal("disabled-since-boot"),
-  oemid: external_exports.literal(11129),
-  hwmodel: external_exports.string(),
-  swname: external_exports.literal("CONFIDENTIAL_SPACE"),
-  swversion: external_exports.array(external_exports.string()).length(1),
-  google_service_accounts: external_exports.array(external_exports.string()).min(1),
-  development: external_exports.never().optional(),
-  identity: external_exports.never().optional(),
-  submods: external_exports.object({
-    confidential_space: external_exports.object({
-      support_attributes: external_exports.array(external_exports.string()),
-      monitoring_enabled: external_exports.object({ memory: external_exports.literal(false) }).passthrough()
-    }).passthrough(),
-    container: external_exports.object({
-      image_digest: external_exports.string().regex(/^sha256:[0-9a-f]{64}$/),
-      image_signatures: external_exports.array(external_exports.object({
-        key_id: external_exports.string(),
-        signature: external_exports.string().min(1),
-        signature_algorithm: external_exports.literal("RSASSA_PSS_SHA256")
-      }).passthrough()).min(1),
-      // Google omits override claims when nothing was overridden; only the owned clock rollback setting is allowed.
-      cmd_override: external_exports.array(external_exports.unknown()).length(0).optional(),
-      env_override: external_exports.record(external_exports.string(), external_exports.string()).refine(allowsRuntimeOverrides).optional(),
-      // Real tokens list the container's own environment; the relay's start-up rule decides which settings are allowed.
-      env: external_exports.record(external_exports.string(), external_exports.string()).refine((env) => {
-        try {
-          checkRuntimeEnvironment(env);
-          return true;
-        } catch {
-          return false;
-        }
-      })
-    }).passthrough()
-  }).passthrough()
-}).passthrough();
-var observedAttestationClaims = googleAttestationClaims.extend({
-  dbgstat: external_exports.string(),
-  submods: googleAttestationClaims.shape.submods.extend({
-    container: googleAttestationClaims.shape.submods.shape.container.extend({
-      image_signatures: external_exports.array(googleAttestationClaims.shape.submods.shape.container.shape.image_signatures.element),
-      cmd_override: external_exports.array(external_exports.unknown()).optional(),
-      env_override: external_exports.record(external_exports.string(), external_exports.unknown()).optional()
-    })
-  })
-});
-var probeAttestationClaims = observedAttestationClaims.extend({
-  submods: observedAttestationClaims.shape.submods.extend({
-    confidential_space: observedAttestationClaims.shape.submods.shape.confidential_space.extend({
-      support_attributes: observedAttestationClaims.shape.submods.shape.confidential_space.shape.support_attributes.default([])
-    }),
-    container: observedAttestationClaims.shape.submods.shape.container.extend({
-      image_signatures: observedAttestationClaims.shape.submods.shape.container.shape.image_signatures.default([])
-    })
-  })
-});
-var attestationClaims = external_exports.object({
-  iss: external_exports.string().url(),
-  /** The relay image's digest. Must be one we published. */
-  imageDigest: external_exports.string().regex(/^sha256:[0-9a-f]{64}$/),
-  /** Hash of the relay's channel public key, so the token is bound to this connection. */
-  channelKeyHash: external_exports.string().regex(/^[0-9a-f]{64}$/),
-  exp: external_exports.number().int(),
-  iat: external_exports.number().int()
-}).passthrough();
-
 // contract/messages.ts
 var relayRequest = executionRequest.extend({
   bundleVersion: external_exports.string().min(1).max(128),
@@ -21037,7 +21110,7 @@ var relayAnswer = external_exports.discriminatedUnion("ok", [
   external_exports.object({
     ok: external_exports.literal(false),
     nonce: external_exports.string().max(256),
-    code: external_exports.enum(["bad_request", "unknown_template", "bundle_version", "reservation", "model_failed", "model_answer_invalid", "relay_frame_too_large", "leak_refused", "call_in_progress", "call_status", "busy"])
+    code: external_exports.enum(["bad_request", "unknown_template", "bundle_version", "reservation", "model_failed", "model_declined", "model_answer_invalid", "relay_frame_too_large", "leak_refused", "call_in_progress", "call_status", "busy"])
   }).strict()
 ]);
 var RELAY_TLS_EXPORTER_LABEL = "EXPORTER-counterfact-relay-v1";
@@ -21156,7 +21229,9 @@ var relayHealthRequest = external_exports.object({
   version: external_exports.literal(RELAY_HEALTH_VERSION),
   challenge: hexChallenge,
   /** Requests a fourth signed nonce derived by the server from this request's TLS socket. */
-  channelBound: external_exports.literal(true).optional()
+  channelBound: external_exports.literal(true).optional(),
+  /** Only a reviewed staging image can return a recipient-encrypted token carrier. */
+  stagingCarrier: external_exports.literal(true).optional()
 }).strict();
 var relayHealthRelease = external_exports.object({
   releaseId: external_exports.string().min(1).max(128),
@@ -21177,7 +21252,9 @@ var relayHealthResponse = external_exports.discriminatedUnion("ok", [
     release: relayHealthRelease,
     filesystem: relayHealthFilesystem,
     /** The evidence owner authenticates the audience and all three nonces before release. */
-    evidence: external_exports.string().max(32 * 1024).regex(compactJwtPattern)
+    evidence: external_exports.string().max(32 * 1024).regex(compactJwtPattern),
+    stagingCarrier: privateCarrier.optional(),
+    stagingNativeReportSha256: external_exports.string().regex(/^[a-f0-9]{64}$/).optional()
   }).strict(),
   external_exports.object({
     version: external_exports.literal(RELAY_HEALTH_VERSION),
@@ -21301,7 +21378,25 @@ var productionTrust = workloadPolicy.extend({
 // relay/engine-control.ts
 var ENGINE_CHANNEL_ADDON_PATH = "/nodejs/engine-channel.node";
 
+// transport/private-carrier.ts
+import { constants, createCipheriv, createDecipheriv, createHash as createHash2, createPrivateKey, createPublicKey, privateDecrypt, publicEncrypt, randomBytes } from "node:crypto";
+var sha256 = (bytes) => createHash2("sha256").update(bytes).digest("hex");
+var hash7 = external_exports.string().regex(/^[a-f0-9]{64}$/);
+var carrierRecipient = external_exports.object({ publicKey: external_exports.string().max(2048), sha256: hash7 }).strict().refine((value) => {
+  try {
+    if (!value.publicKey.startsWith("-----BEGIN PUBLIC KEY-----\n")) return false;
+    const key = createPublicKey(value.publicKey), size = key.asymmetricKeyDetails?.modulusLength;
+    return key.asymmetricKeyType === "rsa" && (size === 3072 || size === 4096) && key.asymmetricKeyDetails?.publicExponent === 65537n && key.export({ type: "spki", format: "pem" }).toString() === value.publicKey && sha256(key.export({ type: "spki", format: "der" })) === value.sha256;
+  } catch {
+    return false;
+  }
+});
+
 // relay/production-config.ts
+var billingProfile = external_exports.enum(["production", "staging"]);
+function billingEndpointFor(profile = "production") {
+  return billingProfile.parse(profile) === "staging" ? "https://REDACTED_STAGING_HOSTNAME/api/cli/relay-reservations" : "https://app.counterfactlabs.com/api/cli/relay-reservations";
+}
 var federationName = external_exports.string().min(1).refine((value) => !/[^a-z0-9-]/.test(value));
 var federationIdentity = external_exports.object({
   projectNumber: external_exports.string().refine((value) => /^[1-9]/.test(value) && !/\D/.test(value)),
@@ -21314,7 +21409,7 @@ var productionStartupConfig = Object.freeze({
   enginePath: "/opt/counterfact/bundle/engine-sealed.json",
   modelCredentialSource: Object.freeze({ kind: "file", path: "/opt/counterfact/relay/model-credential.enc" }),
   providerAddress: "https://api.anthropic.com",
-  billingEndpoint: "https://app.counterfactlabs.com/api/cli/relay-reservations"
+  billingEndpoint: billingEndpointFor()
 });
 var productionImageInventory = Object.freeze({
   "runtime.mjs": Object.freeze({ path: "/app/runtime.mjs", uid: 0, gid: 0, mode: 292 }),
@@ -21353,23 +21448,27 @@ var releaseFacts = external_exports.object({
   relayVersion: nonempty,
   bundleVersion: nonempty,
   releasePublicKey: external_exports.string().regex(/^-----BEGIN PUBLIC KEY-----\r?\n(?:[A-Za-z0-9+/=]+\r?\n)+-----END PUBLIC KEY-----(?:\r?\n)?$/),
-  signingKeySha256: hash4,
+  signingKeySha256: hash5,
   audience: external_exports.string(),
   tokenAudience: external_exports.string(),
   bundleKey: nonempty,
   modelKey: nonempty,
   credentialKeyVersion: nonempty,
   expectedModelKeyVersion: nonempty,
-  ciphertextSha256: hash4,
+  ciphertextSha256: hash5,
   workloadPolicy,
-  workloadPolicySha256: hash4,
-  trustValuesSha256: hash4,
+  workloadPolicySha256: hash5,
+  trustValuesSha256: hash5,
+  billingProfile: billingProfile.optional(),
+  stagingEvidenceRecipient: carrierRecipient.optional(),
+  stagingNativeAcceptance: external_exports.literal(true).optional(),
+  stagingNativePolicySha256: hash5.optional(),
   // Release tooling may inspect historical facts; executable startup separately requires this pin.
   engine: enginePin.optional()
 }).strict();
 
 // gatekeeper/trust/release.ts
-var reviewedReference = external_exports.object({ path: external_exports.string().min(1).max(4096).regex(/^[^\r\n\0]+$/), sha256: hash4 }).strict();
+var reviewedReference = external_exports.object({ path: external_exports.string().min(1).max(4096).regex(/^[^\r\n\0]+$/), sha256: hash5 }).strict();
 var digest = external_exports.string().regex(/^sha256:[0-9a-f]{64}$/);
 var captureImageComposition = external_exports.literal("per-call-capture");
 var cloudDestination = Object.freeze({ project: "hosted-web-504419", region: "us-central1" });
@@ -21390,7 +21489,7 @@ var registry2 = registryForProject(cloudDestination.project);
 var evidence = external_exports.object({
   directory: external_exports.enum(["first", "second"]),
   manifestDigest: digest,
-  contextSha256: hash4
+  contextSha256: hash5
 }).strict();
 var loaderUser = `${runtimeIdentities.loader}:${runtimeIdentities.loader}`;
 var legacyRuntimePolicy = external_exports.object({
@@ -21420,7 +21519,7 @@ var imageSignatureForProject = (project) => {
     imageDigest: digest,
     repository: registryForProject(project),
     keyVersion: external_exports.string().refine((value) => value.startsWith(prefix) && keyVersionPath.test(value.slice(prefix.length))),
-    publicKeySha256: hash4,
+    publicKeySha256: hash5,
     algorithm: external_exports.literal("RSASSA_PSS_SHA256"),
     tool: external_exports.literal("cosign"),
     toolVersion: external_exports.literal("v2.4.1"),
@@ -21433,19 +21532,19 @@ var buildFacts = external_exports.object({
   releaseId: external_exports.string().regex(/^[a-z0-9][a-z0-9-]{0,63}$/),
   sourceCommit: external_exports.string().regex(/^[0-9a-f]{40}$/),
   sourceEpoch: external_exports.number().int().positive(),
-  configSha256: hash4,
-  lockSha256: hash4,
-  recipeSha256: hash4,
-  ignoreSha256: hash4,
-  toolchainSha256: hash4,
-  bundleSha256: hash4,
+  configSha256: hash5,
+  lockSha256: hash5,
+  recipeSha256: hash5,
+  ignoreSha256: hash5,
+  toolchainSha256: hash5,
+  bundleSha256: hash5,
   bundleVersion: external_exports.string().min(1),
   relayVersion: external_exports.string().min(1),
-  signingKeySha256: hash4,
-  workloadPolicySha256: hash4,
-  trustValuesSha256: hash4,
+  signingKeySha256: hash5,
+  workloadPolicySha256: hash5,
+  trustValuesSha256: hash5,
   imageDigest: digest,
-  artifactSha256: hash4,
+  artifactSha256: hash5,
   builds: external_exports.tuple([evidence, evidence]),
   runtimePolicy: legacyRuntimePolicy,
   recordedAtPacific: external_exports.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}[+-]\d{2}:\d{2}$/)
@@ -21453,10 +21552,10 @@ var buildFacts = external_exports.object({
 var independentBuilds = (record2) => record2.builds[0].directory === "first" && record2.builds[1].directory === "second" && record2.builds.every((item) => item.manifestDigest === record2.imageDigest) && record2.builds[0].contextSha256 === record2.builds[1].contextSha256;
 var legacyBuildRecord = buildFacts.refine(independentBuilds, "Independent builds must agree");
 var startupDelivery = external_exports.object({
-  startupRecordSha256: hash4,
-  startupSourceSha256: hash4,
+  startupRecordSha256: hash5,
+  startupSourceSha256: hash5,
   engine: enginePin.optional(),
-  modelCredentialSha256: hash4,
+  modelCredentialSha256: hash5,
   modelKeyVersion: external_exports.string().refine((value) => {
     try {
       kmsKeyVersionName(value);
@@ -21465,19 +21564,19 @@ var startupDelivery = external_exports.object({
       return false;
     }
   }),
-  credentialConfigSha256: hash4,
+  credentialConfigSha256: hash5,
   modelCredentialSource: external_exports.object({
     kind: external_exports.literal(productionStartupConfig.modelCredentialSource.kind),
     path: external_exports.literal(productionStartupConfig.modelCredentialSource.path)
   }).strict()
 }).strict();
 var payloadSchema = (paths4) => external_exports.object(
-  Object.fromEntries(Object.values(paths4).map((path2) => [path2, hash4]))
+  Object.fromEntries(Object.values(paths4).map((path2) => [path2, hash5]))
 ).strict();
 var version2ImagePayload = payloadSchema(version2ImagePayloadPaths);
 var imagePayload = payloadSchema(productionImagePayloadPaths).extend({
-  [engineImagePayloadPaths["engine-sealed.json"]]: hash4.optional(),
-  ...Object.fromEntries(Object.values(nativeAssetInventory).map((file3) => [file3.path.slice(1), hash4.optional()]))
+  [engineImagePayloadPaths["engine-sealed.json"]]: hash5.optional(),
+  ...Object.fromEntries(Object.values(nativeAssetInventory).map((file3) => [file3.path.slice(1), hash5.optional()]))
 });
 var version2BuildRecord = buildFacts.extend({
   schemaVersion: external_exports.literal(2),
@@ -21511,7 +21610,7 @@ var buildRecordFor = (destination = "production") => releaseDestination.parse(de
 var publicationFacts = external_exports.object({
   schemaVersion: external_exports.literal(1),
   build: legacyBuildRecord,
-  buildSha256: hash4,
+  buildSha256: hash5,
   registry: registry2,
   remoteDigest: digest,
   publishedAtPacific: buildRecord.shape.recordedAtPacific,
@@ -21567,7 +21666,7 @@ var stagingSubject = `https://www.googleapis.com/compute/v1/projects/${oldRelayI
 var relaySubjects = Object.freeze({ production: productionSubject, staging: stagingSubject });
 
 // scripts/relay/public/customer-verify.mjs
-var sha = (b) => createHash2("sha256").update(b).digest("hex");
+var sha = (b) => createHash3("sha256").update(b).digest("hex");
 async function publicText(url2) {
   const u = new URL(url2);
   if (u.protocol !== "https:" || u.username || u.password) throw Error();
@@ -21668,7 +21767,7 @@ async function verifyCustomer(input2, ports = {}) {
   } finally {
     connection.close();
   }
-  const challenge = randomBytes(32).toString("hex");
+  const challenge = randomBytes2(32).toString("hex");
   const probe = await health(input2.endpoint, challenge);
   const h = messages.relayHealthResponse.parse(probe.response);
   if (!h.ok || h.challenge !== challenge || h.filesystem.readOnlyRootFilesystem !== true || h.filesystem.tmpFilesystemType !== "tmpfs" || h.release.relayVersion !== input2.relayVersion) throw Error("Challenged health differs");

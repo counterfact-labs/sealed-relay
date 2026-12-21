@@ -121,12 +121,13 @@ export function generateNativeEnvironment(): string {
     table("forwarded_environment", runtimeEnvironmentPolicy.forwardedValues);
 }
 
-export type NativeBuildOptions = { engineEnabled?: boolean; engineMountOnly?: boolean; resourcePolicy?: EngineResourcePolicy };
+export type NativeBuildOptions = { engineEnabled?: boolean; engineMountOnly?: boolean; resourcePolicy?: EngineResourcePolicy; stagingNativeAcceptance?: true };
 export const nativeBuildDefines = (options: NativeBuildOptions): string[] => {
   const policy = options.resourcePolicy === undefined ? undefined : validateEngineResourcePolicy(options.resourcePolicy);
-  if (policy && !options.engineEnabled) throw refusal();
+  if (policy && !options.engineEnabled || options.stagingNativeAcceptance && (!policy || policy.slots < 2)) throw refusal();
   return [
   `-DCF_ENGINE_ENABLED=${options.engineEnabled ? 1 : 0}`, `-DCF_ENGINE_MOUNT_ONLY=${options.engineMountOnly ? 1 : 0}`,
+  ...(options.stagingNativeAcceptance ? ["-DCF_STAGING_NATIVE_ACCEPTANCE=1"] : []),
   ...(policy ? [`-DCF_ENGINE_RESOURCE_SLOTS=${policy.slots}`, `-DCF_ENGINE_MEMORY_MAX=${policy.memoryMaxBytes}ULL`,
     `-DCF_ENGINE_HOST_MEMORY_BUDGET=${policy.hostMemoryBudgetBytes}ULL`, `-DCF_ENGINE_LOADER_HEADROOM=${policy.loaderHeadroomBytes}ULL`,
     `-DCF_ENGINE_POLICY_SHA256="${hashBytes(engineResourcePolicyBytes(policy))}"`] : []),
@@ -159,7 +160,7 @@ export function validateStaticAmd64Elf(bytes: Buffer): void {
   }
 }
 
-export async function compileNativeBootstrap(snapshot: string, outputDirectory: string, config: ReleaseConfig & Pick<ProductionReleaseFacts, "engine">, options: Pick<NativeBuildOptions, "engineEnabled"> = {}): Promise<{
+export async function compileNativeBootstrap(snapshot: string, outputDirectory: string, config: ReleaseConfig & Pick<ProductionReleaseFacts, "engine" | "stagingNativeAcceptance">, options: Pick<NativeBuildOptions, "engineEnabled"> = {}): Promise<{
   path: string; sha256: string; toolchainSha256: string; engineMountOnly: boolean;
 }> {
   const engineMountOnly = nativeEngineMountOnly(config);
@@ -177,7 +178,7 @@ export async function compileNativeBootstrap(snapshot: string, outputDirectory: 
     const source = resolve(snapshot, "relay/native/lock-root.c");
     await regularFile(source);
     // Only a pinned sealed engine needs VM flags; historical releases keep their original Node arguments.
-    execFileSync(join(pin.root, "bin/gcc"), nativeCompileArguments(pin.root, source, outputDirectory, path, { engineEnabled, resourcePolicy, engineMountOnly, sealedEngineEnabled: !!config.engine }), {
+    execFileSync(join(pin.root, "bin/gcc"), nativeCompileArguments(pin.root, source, outputDirectory, path, { engineEnabled, resourcePolicy, engineMountOnly, sealedEngineEnabled: !!config.engine, ...(config.stagingNativeAcceptance ? { stagingNativeAcceptance: true } : {}) }), {
       cwd: snapshot, env: { ...nativeCompilerEnvironment(pin.root), TMPDIR: outputDirectory }, stdio: ["ignore", "pipe", "pipe"],
     });
     if (await hashNativeToolchain(pin.root) !== pin.sysrootSha256) throw refusal();

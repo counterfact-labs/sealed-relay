@@ -1,13 +1,22 @@
-// Target and preserved rollback hardware are chosen only here, and callers never accept both together; rollback keeps AMD SEV on its original machine.
+const hostImage = (version: string) => ({
+  confidentialImage: `projects/confidential-space-images/global/images/confidential-space-${version}`,
+  softwareVersions: Object.freeze([version]),
+});
+
+// Hardware and host versions are chosen only here; archived SEV rollback keeps its original deployment.
 const target = Object.freeze({ hwmodel: "GCP_INTEL_TDX", computeType: "TDX", machine: "c3-standard-4",
-  confidentialImage: "projects/confidential-space-images/global/images/confidential-space-260800" } as const);
+  ...hostImage("261200") } as const);
+// Remove previous-target before January 11, 2027, after replacing the running TDX/260800 relay.
+const previousTarget = Object.freeze({ ...target, ...hostImage("260800") });
 const rollback = Object.freeze({ hwmodel: "GCP_AMD_SEV", computeType: "SEV", machine: "n2d-standard-2",
-  confidentialImage: target.confidentialImage } as const);
-export type HardwareProfile = "target" | "rollback";
+  ...hostImage("260800") } as const);
+export const hardwareProfiles = ["target", "previous-target", "rollback"] as const;
+export type HardwareProfile = typeof hardwareProfiles[number];
 export const hardwareModels = [target.hwmodel, rollback.hwmodel] as const;
 
 export function confidentialHardware(profile: HardwareProfile = "rollback") {
   if (profile === "target") return target;
+  if (profile === "previous-target") return previousTarget;
   if (profile === "rollback") return rollback;
   throw new Error("Invalid confidential hardware policy");
 }
@@ -16,9 +25,16 @@ export function isApprovedHardware(model: string, approved: readonly string[]): 
   return approved.length === 1 && hardwareModels.some(value => value === model) && approved[0] === model;
 }
 
+// Publication callers must authenticate the reviewed release; builds always use the current target.
 export function requireSealedRootHardware(config: { hardwareProfile?: HardwareProfile; confidentialImage: string },
-  policy?: { hardwareModels: readonly string[] }): void {
-  if (config.hardwareProfile !== "target" || config.confidentialImage !== target.confidentialImage ||
-    policy && !isApprovedHardware(target.hwmodel, policy.hardwareModels))
-    throw new Error("Sealed root requires reviewed target hardware and host image");
+  policy?: { hardwareModels: readonly string[]; softwareVersions: readonly string[] }, scope: "build" | "publication" = "build") {
+  // Old approved configs retain profile "target" and their original image and hashes.
+  const hardware = config.hardwareProfile === "target" && config.confidentialImage === target.confidentialImage ? target :
+    scope === "publication" && (config.hardwareProfile === "target" || config.hardwareProfile === "previous-target") &&
+    config.confidentialImage === previousTarget.confidentialImage ? previousTarget : undefined;
+  if (!hardware || policy && (!isApprovedHardware(hardware.hwmodel, policy.hardwareModels) ||
+    policy.softwareVersions.length !== hardware.softwareVersions.length ||
+    policy.softwareVersions.some((version, index) => version !== hardware.softwareVersions[index])))
+    throw new Error("Sealed root requires reviewed target hardware and host image with matching software version");
+  return hardware;
 }

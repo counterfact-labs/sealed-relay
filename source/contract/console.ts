@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ANALYSIS_SELECTION_LIMITS } from "@counterfact-labs/analysis-core/contracts/analysis-selection";
 import { parseAnalysisSize, type AnalysisSize } from "@counterfact-labs/analysis-core/contracts/analysis-size";
 import { canonicalUuidSchema as uuid, matchingFindingNumbers, numberedFindingsSchema } from "./findings";
 import { publicReportSchema } from "@counterfact-labs/analysis-core/contracts/relay-analysis";
@@ -46,15 +47,47 @@ export function parseLocalStartMetadata(headers: Pick<Headers, "get">): LocalSta
 
 const localStartPath = z.string().min(1).max(4096).refine(value => !value.includes("\\") && !value.includes("\0") && !value.startsWith("/")
   && value.split("/").every(part => part !== ".." && part !== "." && part !== ""));
-export const localStartRequestSchema = z.strictObject({
+const ciAgentName = z.string().regex(/^[^\p{C}\p{Zl}\p{Zp}]+$/u).trim().min(1).max(200);
+const ciRef = z.string().min(1).max(255).regex(/^[^\s\p{C}]+$/u);
+export const ciStartSchema = z.strictObject({
+  agentName: ciAgentName, ref: ciRef, mode: z.enum(["compare", "record"]),
+  files: z.array(z.strictObject({ path: localStartPath, hash: z.string().regex(/^[a-f\d]{64}$/i) })).min(1).max(ANALYSIS_SELECTION_LIMITS.files)
+    .refine(files => new Set(files.map(file => file.path)).size === files.length).optional(),
+}).refine(ci => ci.mode !== "record" || ci.files !== undefined);
+export type CiStart = z.infer<typeof ciStartSchema>;
+export const ciBaselineRefSchema = z.strictObject({ checkId: uuid, commit: z.string().nullable(), recordedAt: z.iso.datetime() });
+export type CiBaselineRef = z.infer<typeof ciBaselineRefSchema>;
+export const LOCAL_FINDINGS_BODY_LIMIT = 2 * 1024 * 1024;
+export const LOCAL_FINDINGS_QUOTE_LIMIT = RESULT_CHECK_LIMITS.quoteBytes;
+export const LOCAL_FINDINGS_TEXT_LIMIT = RESULT_CHECK_LIMITS.textBytes;
+export const ciBaselineSchema = ciBaselineRefSchema.extend({ sites: z.array(z.strictObject({
+  index: money, findingId: uuid, path: z.string().min(1).max(4096), quote: z.string().max(LOCAL_FINDINGS_QUOTE_LIMIT),
+})).max(1000) });
+export type CiBaseline = z.infer<typeof ciBaselineSchema>;
+export const ciResultSchema = z.strictObject({
+  agentName: ciAgentName, mode: z.enum(["compare", "record"]), ref: ciRef,
+  comparison: z.enum(["compared", "no_baseline", "recorded", "superseded"]), baseline: ciBaselineRefSchema.nullable(),
+  fixedFindings: z.array(z.strictObject({ id: uuid, title: z.string(), file: z.string().nullable(), line: z.number().int().nullable(),
+    severity: z.string().nullable(), explanation: z.string() })).optional(),
+});
+export type CiResult = z.infer<typeof ciResultSchema>;
+
+const localStartIdentitySchema = z.strictObject({
   execution: z.literal("local"), remoteUrl: z.string().max(4096).nullable(), relPath: z.string().max(4096),
   folderName: z.string().trim().min(1).max(255), branch: z.string().max(4096).nullable().optional(),
-  commit: z.string().max(4096).nullable().optional(), dirty: z.boolean().nullable().optional(),
+  localFolderId: z.string().regex(/^[a-f0-9]{64}$/).optional(),
+  projectMigration: z.union([z.literal("new"), uuid]).optional(),
+}).refine(input => input.projectMigration === undefined || input.localFolderId !== undefined);
+export const localStartTargetSchema = localStartIdentitySchema.safeExtend({ dirty: z.boolean().nullable().optional() });
+export const localStartRequestSchema = localStartIdentitySchema.safeExtend({
+  ci: ciStartSchema.optional(),
+  commit: z.string().max(4096).nullable().optional(), dirty: localStartTargetSchema.shape.dirty,
   files: z.array(z.strictObject({ path: localStartPath, size: money })).min(1)
     .refine(files => new Set(files.map(file => file.path)).size === files.length),
 });
 export type LocalStartInput = z.infer<typeof localStartRequestSchema>;
-export const localStartResponseSchema = z.strictObject({ jobId: uuid, projectId: uuid });
+export const localStartResponseSchema = z.strictObject({ jobId: uuid, projectId: uuid, ciBaseline: ciBaselineSchema.nullable().optional() });
+export const localStartResultSchema = z.union([localStartResponseSchema, z.strictObject({ ciUnchanged: ciBaselineRefSchema })]);
 export type LocalStartResponse = z.infer<typeof localStartResponseSchema>;
 
 export const relayPlanSchema = z.strictObject({
@@ -79,6 +112,14 @@ export type ConsoleReserveInput = Omit<Extract<ConsoleRequest, { action: "reserv
 export const consoleCreatedSchema = z.strictObject({ reservationId: uuid, jobId: uuid, projectId: uuid, checkId: uuid, state: z.literal("quoted") });
 export type ConsoleCreated = z.infer<typeof consoleCreatedSchema>;
 
+// Console gates this optional view to CLI 0.4.1 and later because older schemas reject extra keys.
+export const runsViewSchema = z.strictObject({
+  plan: z.enum(["free", "paid", "internal"]), runsLeft: money.nullable(), runsPerPeriod: money.nullable(),
+  period: z.enum(["month", "billing_period"]).nullable(), runsLeftToday: money.nullable(), dailyLimit: money.nullable(),
+  resetsAt: z.string().nullable(), planUrl: z.string(),
+});
+export type RunsView = z.infer<typeof runsViewSchema>;
+
 export const consoleStatusSchema = z.strictObject({
   reservationId: uuid, checkId: uuid, projectId: uuid,
   state: z.enum(["quoted", "reserved", "closing", "closed", "expired"]),
@@ -86,7 +127,10 @@ export const consoleStatusSchema = z.strictObject({
   reason: z.enum(["service_failure", "required_failure", "authorization_refused", "our_deadline_failure",
     "findings_saved", "required_delivered", "no_required_delivery"]).nullable(),
   uploadState: z.enum(["saved", "missing"]), analysisId: uuid.optional(), findingIds: z.array(uuid).max(RESULT_CHECK_LIMITS.findings).optional(),
-  findings: numberedFindingsSchema.optional(),
+  findings: numberedFindingsSchema.optional(), ci: ciResultSchema.optional(),
+  newFindingIds: z.array(uuid).max(RESULT_CHECK_LIMITS.findings).optional(),
+  fixedFindingIds: z.array(uuid).max(RESULT_CHECK_LIMITS.findings).optional(),
+  runs: runsViewSchema.optional(),
   quoteId: z.string().min(1).max(256).optional(), priceMicro: money.nullable(), providerBudgetMicro: money,
   expiresAt: z.iso.datetime(), absoluteExpiresAt: z.iso.datetime().nullable(),
   deadlineClassification: z.enum(["caller_timeout", "our_deadline_failure"]).nullable(),
@@ -105,18 +149,18 @@ export type ConsoleReservation = z.infer<typeof consoleReservationSchema>;
  */
 export const consoleIntakeResultSchema = z.strictObject({
   checkId: uuid, projectId: uuid, analysisId: uuid, findingIds: z.array(uuid).max(RESULT_CHECK_LIMITS.findings),
-  findings: numberedFindingsSchema.optional(),
+  findings: numberedFindingsSchema.optional(), ci: ciResultSchema.optional(),
+  newFindingIds: z.array(uuid).max(RESULT_CHECK_LIMITS.findings).optional(),
+  fixedFindingIds: z.array(uuid).max(RESULT_CHECK_LIMITS.findings).optional(),
   settlement: z.enum(["unheld", "held", "charged", "released"]).optional(),
 }).refine(matchingFindingNumbers);
 export type ConsoleIntakeResult = z.infer<typeof consoleIntakeResultSchema>;
 
-export const LOCAL_FINDINGS_BODY_LIMIT = 2 * 1024 * 1024;
-export const LOCAL_FINDINGS_QUOTE_LIMIT = RESULT_CHECK_LIMITS.quoteBytes;
-export const LOCAL_FINDINGS_TEXT_LIMIT = RESULT_CHECK_LIMITS.textBytes;
-
 const payload = z.strictObject({
   checkId: z.uuid(), projectId: z.uuid(), reservationId: uuid.optional(),
   addToAnalysisId: uuid.optional(),
+  ci: z.strictObject({ absentSiteIndexes: z.array(money).max(1000)
+    .refine(indexes => new Set(indexes).size === indexes.length) }).optional(),
   coverage: z.strictObject({ skippedFiles: z.array(z.strictObject({ path: localStartPath,
     reason: publicReportSchema.shape.refusedFiles.element.shape.reason })),
     readPaths: z.array(localStartPath) }).optional(),

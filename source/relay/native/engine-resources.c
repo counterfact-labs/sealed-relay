@@ -190,3 +190,46 @@ done:
     if (result != 0) cf_resources_close();
     return result;
 }
+
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+// Kernel counters are unsigned decimal. Never accept truncation, duplicates, signs or overflow.
+static int cf_resource_unsigned(const char *text, size_t length, uint64_t *value) {
+    if (!length) return -1;
+    uint64_t result = 0;
+    for (size_t i = 0; i < length; i++) {
+        if (text[i] < '0' || text[i] > '9' || result > (9007199254740991ULL - (unsigned)(text[i] - '0')) / 10) return -1;
+        result = result * 10 + (unsigned)(text[i] - '0');
+    }
+    *value = result;
+    return 0;
+}
+static int cf_resources_snapshot(size_t slot, struct cf_engine_staging_snapshot *out) {
+    if (slot >= CF_ENGINE_RESOURCE_SLOTS || cf_resources_verify() != 0) return -1;
+    char value[1024];
+    if (cf_resource_read(cf_slots[slot].fd[CF_CURRENT], value, sizeof(value)) != 0) return -1;
+    size_t length = strlen(value);
+    if (length && value[length - 1] == '\n') length--;
+    if (cf_resource_unsigned(value, length, &out->current) != 0) return -1;
+    if (cf_resource_read(cf_slots[slot].fd[CF_PROCS], value, sizeof(value)) != 0) return -1;
+    out->members = 0;
+    for (char *at = value; *at;) {
+        char *end = strchr(at, '\n');
+        if (!end) end = at + strlen(at);
+        uint64_t member;
+        if (cf_resource_unsigned(at, (size_t)(end - at), &member) != 0 || !member || member > INT32_MAX) return -1;
+        out->members++;
+        at = *end ? end + 1 : end;
+    }
+    if (cf_resource_read(cf_slots[slot].fd[CF_EVENTS], value, sizeof(value)) != 0) return -1;
+    int found = 0;
+    for (char *at = value; *at;) {
+        char *end = strchr(at, '\n');
+        if (!end) return -1;
+        if (!strncmp(at, "oom_kill ", 9)) {
+            if (found++ || cf_resource_unsigned(at + 9, (size_t)(end - at - 9), &out->oom_kill) != 0) return -1;
+        }
+        at = end + 1;
+    }
+    return found == 1 ? 0 : -1;
+}
+#endif

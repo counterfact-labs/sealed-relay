@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { privateCarrier } from "./private-carrier";
 import { analysisRelease } from "./engine";
 import { executionRequest } from "@counterfact-labs/analysis-core/contracts/execution-request";
 import { PLANNED_INPUT_BYTES } from "@counterfact-labs/analysis-core/requests/planned-limits";
@@ -54,7 +55,7 @@ export const relayAnswer = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(false),
     nonce: z.string().max(256),
-    code: z.enum(["bad_request", "unknown_template", "bundle_version", "reservation", "model_failed", "model_answer_invalid", "relay_frame_too_large", "leak_refused", "call_in_progress", "call_status", "busy"]),
+    code: z.enum(["bad_request", "unknown_template", "bundle_version", "reservation", "model_failed", "model_declined", "model_answer_invalid", "relay_frame_too_large", "leak_refused", "call_in_progress", "call_status", "busy"]),
   }).strict(),
 ]);
 export type RelayAnswer = z.infer<typeof relayAnswer>;
@@ -140,6 +141,8 @@ export const relayHealthRequest = z.object({
   challenge: hexChallenge,
   /** Requests a fourth signed nonce derived by the server from this request's TLS socket. */
   channelBound: z.literal(true).optional(),
+  /** Only a reviewed staging image can return a recipient-encrypted token carrier. */
+  stagingCarrier: z.literal(true).optional(),
 }).strict();
 export type RelayHealthRequest = z.infer<typeof relayHealthRequest>;
 
@@ -167,6 +170,8 @@ export const relayHealthResponse = z.discriminatedUnion("ok", [
     filesystem: relayHealthFilesystem,
     /** The evidence owner authenticates the audience and all three nonces before release. */
     evidence: z.string().max(32 * 1024).regex(compactJwtPattern),
+    stagingCarrier: privateCarrier.optional(),
+    stagingNativeReportSha256: z.string().regex(/^[a-f0-9]{64}$/).optional(),
   }).strict(),
   z.object({
     version: z.literal(RELAY_HEALTH_VERSION),

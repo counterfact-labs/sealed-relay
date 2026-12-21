@@ -7,6 +7,7 @@ export type AgentProposal = {
   files: { path: string; role: "prompt" | "tools" | "model-calling code" | "config" | "other" }[];
 };
 export type ProposalRejectionReason = SkippedFile["reason"] | "coding-guide" | "duplicate";
+export type ProposalOmission = { path: string; reason: ProposalRejectionReason; proposalIndex: number };
 export type ProposalCounts = {
   fromProposal: number;
   fromRulesOnly: number;

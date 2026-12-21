@@ -1,12 +1,141 @@
 {
   "schemaVersion": 1,
-  "relayVersion": "relay-1.1.1",
-  "runtimeSha256": "f87e41aef48e51bc89ccd259b6bbfcaf2edfabbf025b38ae8ba256bbac2a5184",
-  "childSha256": "d1957a8ff1911c4b0b9d317ebd2aedbf97e55786870014aba8c173503bb3c37b",
+  "relayVersion": "relay-1.1.2",
+  "runtimeSha256": "bee6d8c6040a7b750f5fda8f3a2935db4aabfaae326fbd002ad53fb58ae8c4c5",
+  "childSha256": "b71fa6bbf0c32a4c0319ab7f220bba1690328d993061fd3173aa8099be80ec43",
   "nodeVersion": "24.21.0",
   "npmVersion": "11.19.0",
   "esbuildVersion": "0.28.2",
-  "image": null,
-  "sourceCommit": "af23536426511ca1f97178723cbd495360a568fc",
-  "sourceEpoch": 1796190534
+  "image": {
+    "config": {
+      "schemaVersion": 1,
+      "releaseId": "relay-r1",
+      "sourceCommit": "5080e43edf4d9536590f41cd8476725a593a0ec6",
+      "sourceEpoch": 1797801256,
+      "relayVersion": "relay-1.1.2",
+      "bundleVersion": "2026-12-20.1",
+      "bundleSha256": "88a4282481fb6237735828bb6b28f558f08fdf6b30ece9d0819161d0d7cd41e7",
+      "signingKeySha256": "470601058e910027392fca337233926b6ec38311472307b44c78c5b21d5dfc9c",
+      "workloadTrust": {
+        "path": null,
+        "sha256": "9b7bc4d628becd14959770d1f7c0f8916a94c631abc05b6ae6cea6e9c19c6381"
+      },
+      "trustValues": {
+        "path": null,
+        "sha256": "13653f4a3b05b90cf740c556dfb0c3c6e7be6b2d8a2b4d3e23b60f606b4da029"
+      },
+      "cloudConfig": {
+        "path": null,
+        "sha256": "b1779c216e5fcba41004a58f360a2affd835f24758d9d1e61793d7dfb564d25e"
+      },
+      "startup": {
+        "path": null,
+        "sha256": "65469ab910d23c7f94f6dadc845ac1c984bd33f3cc56230f60adcd268175644c"
+      },
+      "credential": {
+        "path": null,
+        "sha256": "e873046e3474547a9879069282e7ddf902a241339fd24a303108e3014ec8f480"
+      },
+      "imageSigning": {
+        "publicKey": {
+          "path": null,
+          "sha256": "40a29485417968815ee33fc99d76ab73fbc881c84ba7f36f8fe17b918de040d4"
+        },
+        "publicKeySha256": "47caa7c1d5184e83548e604e4d74e20ffa3d4682031abfe826267a96e15f7fda",
+        "toolVersion": "v2.4.1"
+      },
+      "lockSha256": "5e3b5abf4e05d5cdce60c498d6ab9a44a0a6ac54ee32ab1444cd1ae58f4be92d",
+      "recipeSha256": "ff28158184666f80a22e40e0423dac3e84fd0cd8919e62d31127eba38032e9f8",
+      "ignoreSha256": "590889d8ca31084bb2b70533d40caaebe1ead1b8e89eea243d79eaa86a339cb1",
+      "baseImage": "gcr.io/distroless/nodejs24-debian13@sha256:c23cc7262662efd642cd9c9d61783d10f600321f7bafdd37c8a82365ffaa2aa6",
+      "frontend": "docker/dockerfile@sha256:4edf897a3ffa55b89f906fc8cc78afdb3f1834cc9c7083565e611a8a7d5fe99e",
+      "nodeVersion": "24.21.0",
+      "npmVersion": "11.19.0",
+      "esbuildVersion": "0.28.2",
+      "buildxVersion": "v0.38.1",
+      "dockerVersion": "29.9.3",
+      "dockerGitCommit": "70efc0e",
+      "buildkitVersion": "v0.34.2",
+      "builder": "default",
+      "platform": "linux/amd64",
+      "registry": "us-central1-docker.pkg.dev/hosted-web-504419/relay/runtime",
+      "nativeCompiler": {
+        "kind": "gcc-static-amd64-v1",
+        "root": null,
+        "version": "gcc (Ubuntu 13.3.0-6ubuntu2~24.04.1) 13.3.0",
+        "compilerSha256": "891eaa2c6da456860d0103626390c09ee0340c69d51b4b7421b4c52fc936d11f",
+        "sysrootSha256": "ff44200dda5f981950db6a65cf8e3f7a51677c96fbe1fc9e41520fee144fa035"
+      },
+      "engineResources": {
+        "version": 1,
+        "mechanism": "cgroup-v2",
+        "memoryMaxBytes": 4294967296,
+        "hostMemoryBudgetBytes": 12884901888,
+        "loaderHeadroomBytes": 4294967296,
+        "swapMaxBytes": 0,
+        "oomGroup": true,
+        "slots": 2,
+        "controlContract": 2
+      },
+      "engineMountOnly": true,
+      "engine": {
+        "abi": 2,
+        "protocol": 2,
+        "spawnerContract": 2,
+        "engineVersion": "relay-1.1.2",
+        "coreVersion": "0.8.3",
+        "logicCommit": "7a06c3360708407633c34db47017dcdc901b5412",
+        "programSha256": "6d2385e9b2305718feaf59b53a04c7066533738aca0b959762d9b01dcd28e342",
+        "closureSha256": "f4cd0c68fcdccfeb08f382acb7f7d4a9093a7d3990f7a769523964f94aa0f022",
+        "artifactSha256": "e539050318d38ee449118719d6a7e5d595fb3a6cebae825b2d06b6096a5565b4",
+        "keyPolicy": {
+          "wrappingKey": "projects/hosted-web-504419/locations/us-central1/keyRings/relay-ring/cryptoKeys/relay-bundle",
+          "workloadPolicySha256": "9b7bc4d628becd14959770d1f7c0f8916a94c631abc05b6ae6cea6e9c19c6381",
+          "hardware": "GCP_INTEL_TDX"
+        }
+      },
+      "billingProfile": "production"
+    },
+    "baseDiffIds": [
+      "sha256:9486261b5a13f63ca6904b36721527ac8f19df53d300560138d69ae9b4c203de",
+      "sha256:621c35e751a51a9a9dc3e80aa0b7fe8be2a93402ea6ccd307d30852cd7776cda",
+      "sha256:763a77745f27b86cf26b97887b6842d83720e63b1c48848c0ba9ee54e351d63a",
+      "sha256:f0d0eff4c2312a7bd6e21797bdfea5eb35f60e76b555ce2b22794424af2cad36",
+      "sha256:275a30dd8ce958b21daa9ad962c6fbc09f98306ee2f486b65c9075dc257b1412",
+      "sha256:4d049f83d9cf21d1f5cc0e11deaf36df02790d0e60c1a3829538fb4b61685368",
+      "sha256:af5aa97ebe6ce1604747ec1e21af7136ded391bcabe4acef882e718a87c86bcc",
+      "sha256:6f1cdceb6a3146f0ccb986521156bef8a422cdbb0863396f7f751f575ba308f4",
+      "sha256:bd3cdfae1d3fdd83a2231d608969b38b82349777c2fff9a7c12d54f8ac5c9b38",
+      "sha256:4cde6b0bb6f50a5f255eef7b2a42162c661cf776b803225dcac9a659e396bb6b",
+      "sha256:ad51d0769d16ba578106a177987dfe3d2e02c1668c852b795b2f6b024068242a",
+      "sha256:187cfc6d1e3e8a40a5e64653bcd3239c140807dcf1c09e48021178705a5a6139",
+      "sha256:0762a1f6557d1e88a761ab05aa7f65a10dc0e559913ea13befb873d907e1a396",
+      "sha256:8a3b315d45080ecb38e39d42d28e951303c67c2ce7482bcdbbc3b5424be19013",
+      "sha256:2cef49adb7d7902c61ecdd385036e3c7fb7c9f0ada96a41901797c77b7daedd7",
+      "sha256:c0e409312adc366898967307565f692bb33d43a439d3de48e27d14b742389725",
+      "sha256:e4ba966d7f0527dfe0fcb559e4e18d4da42c4e6beae924719255e0dedb554ed0",
+      "sha256:1f5d28bd51650f429293f7730ede274b81dc0744aa918bc887133c4ad610258c",
+      "sha256:6e18ad80f3d64a8cbbcd1ff2e8a0d5ce7282cf664e816b86183a59d30a618e8a",
+      "sha256:c16b2ec4b1493bad1b1de23d659c899e60abb166bda756d02792f0a03ba54a43",
+      "sha256:7db505d90756626f425c6c5468eca565c82f589b144ecaa4f411ad9bbf79e614",
+      "sha256:a453cb0814292ab7ea525b677ec71b122c2b479060a61e5250f2a2e8a39fb490"
+    ],
+    "payloadSha256": {
+      "app/runtime.mjs": "bee6d8c6040a7b750f5fda8f3a2935db4aabfaae326fbd002ad53fb58ae8c4c5",
+      "app/release.pub": "a613ceeda4217fe8525954b5bfa02bfe9d3972c08fe2c613e52bf9446f66d244",
+      "opt/counterfact/bundle/sealed.json": "88a4282481fb6237735828bb6b28f558f08fdf6b30ece9d0819161d0d7cd41e7",
+      "opt/counterfact/relay/model-credential.enc": "7acd84061d5c1cf37b17b957fa1c419d4fe789896d8768c13d30a9aee5c6abc6",
+      "app/lock-root": "781cb3785cfa893d268ec4fbdda243e57bd95b7afdce98a47a89589ad5dcfa4f",
+      "opt/counterfact/bundle/engine-sealed.json": "61f5cd926cdce40623c1dd195c1a90e6c33f414aab095dce1974079b01addd71",
+      "nodejs/engine-bootstrap.mjs": "b71fa6bbf0c32a4c0319ab7f220bba1690328d993061fd3173aa8099be80ec43",
+      "nodejs/engine-channel.node": "65e7c986870753ddb405f154c4f0cf094f6a55250f8f4fac2ddecdb7d5389830",
+      "app/engine-resources.json": "6f7217b1e2a0076f070acfe792a0b27ff2b5eab2b84fbed6f38706660e2ae31e"
+    },
+    "modelCredentialSha256": "2b0da70f26fc4a706656806aa47a7338b55ca35a5a6b97b1cbbe4bfb3f08e4bf",
+    "contextSha256": "18491aed0c7190d8a9f0291b86c6591184955a198d2eb059fc9b07852723769a",
+    "digest": "sha256:71470ac666c4808843694d1b4e8748c2442d8c64d3f5215d4e853c6bedfd3ce2",
+    "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAbBab1PYdmBKXxCvoJ47toJhQvxPevo9nlZnb0zbDWoc=\n-----END PUBLIC KEY-----\n"
+  },
+  "sourceCommit": "5080e43edf4d9536590f41cd8476725a593a0ec6",
+  "sourceEpoch": 1797801256
 }

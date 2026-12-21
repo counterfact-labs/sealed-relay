@@ -54,9 +54,13 @@ const wireActivity: z.ZodType<string | undefined> = z.string();
 const wireActivitySchema = wireActivity.catch(undefined);
 // Saved checkpoints and chat fixes can predate this analysis-only wire field.
 export const savedInspectFixSchema = inspectFixSchema.extend({ expectedOutcome: z.string().default("") });
-const savedFindingsSchema = z.array(rawFindingSchema.extend({ audience: findingAudienceSchema.optional().catch(undefined),
+const unattributedFindingSchema = rawFindingSchema.extend({ audience: findingAudienceSchema.optional().catch(undefined),
   activity: findingActivitySchema.optional().catch(undefined),
-  fixes: z.array(savedInspectFixSchema).min(1), sourceNotes: sourceNotesSchema.nullable().optional().catch(null) }));
+  fixes: z.array(savedInspectFixSchema).min(1), sourceNotes: sourceNotesSchema.nullable().optional().catch(null) });
+const savedFindingsSchema = z.array(unattributedFindingSchema.extend({
+  siteRepo: z.string().nullable().optional(),
+  otherSites: rawFindingSchema.shape.otherSites.unwrap().unwrap().unwrap().element.extend({ repo: z.string().optional() }).array().nullable().default([]).catch(() => []),
+}));
 export type SavedFinding = z.infer<typeof savedFindingsSchema>[number];
 // Provider acceptance can vary even below our local budget; keep the previous
 // schema and prompt available without changing how saved fixes are read.
@@ -77,4 +81,9 @@ export function findingsFromAnswer(answer: FindingsAnswer): SavedFinding[] {
 }
 export function parseSavedFindings(raw: unknown): SavedFinding[] {
   return savedFindingsSchema.parse(raw);
+}
+
+/** Selected parts refuse path collisions and merge before the cleaner assigns repository ownership. */
+export function parseUnattributedFindings(raw: unknown): SavedFinding[] {
+  return z.array(unattributedFindingSchema).parse(raw);
 }

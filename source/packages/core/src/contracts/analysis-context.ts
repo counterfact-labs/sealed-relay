@@ -1,6 +1,6 @@
 import { z } from "zod";
-import { analysisPlanningSchema } from "./analysis-planning";
-import { publicReportSchema } from "./public-report-schema";
+import { analysisPlanningSchema, ciSetupAgentsSchema } from "./analysis-planning";
+import { publicReportSchema, proposalRejectionReason } from "./public-report-schema";
 import { findingAssessmentSchema } from "./finding-assessment";
 import type { AgentProposal } from "./agent-proposal";
 import { analysisFile } from "./relay-analysis";
@@ -31,7 +31,10 @@ export function analysisContextSchemas<P extends z.ZodType<AgentProposal>>(owner
     && new Set(values.map(file => file.resultPath)).size === values.length);
   // The child supplies the existing membership owner's answer, including its proven scope choices.
   const membership = analysisSelectionTransportResultSchema.optional();
-  return { preparationContext, finalFile, finalFiles, analysisSize: owners.analysisSize, membership };
+  const proposalOmissions = z.array(z.strictObject({ path: z.string().min(1).max(512), reason: proposalRejectionReason,
+    proposalIndex: z.number().int().min(0).max(199) })).max(200).optional();
+  return { preparationContext, finalFile, finalFiles, analysisSize: owners.analysisSize, membership, proposalOmissions,
+    ciSetupAgents: ciSetupAgentsSchema(owners.proposal) };
 }
 export type PreparationContext = z.infer<ReturnType<typeof analysisContextSchemas>["preparationContext"]>;
 export type FinalAnalysisFile = z.infer<ReturnType<typeof analysisContextSchemas>["finalFile"]>;

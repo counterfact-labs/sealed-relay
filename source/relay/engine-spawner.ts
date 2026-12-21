@@ -1,5 +1,6 @@
 import { createRequire } from "node:module";
 import { Socket } from "node:net";
+import { stagingNativeSnapshot } from "./staging-native-report";
 import type { EngineReadyNative } from "./engine-native-readiness";
 import type { AsyncEngineSpawner, ConfinedEngine } from "../packages/core/src/contracts/engine-process";
 import { ENGINE_CHANNEL_ADDON_PATH, ENGINE_CONTROL_FD, ENGINE_KILL, ENGINE_SPAWN, type EngineOperation } from "./engine-control.ts";
@@ -11,6 +12,9 @@ export interface EngineSpawnerNative {
   exchange(fd: number, operation: EngineOperation, id: number): Promise<{ status?: number; id: number; pid: number; fd?: number }>;
   close(fd: number): void;
   readiness?: EngineReadyNative["readiness"];
+  stagingSpawn?(fd: number): ReturnType<EngineSpawnerNative["exchange"]>;
+  stagingSnapshot?(fd: number, slot: number): Promise<unknown>;
+  stagingReadiness?(fd: number): ReturnType<EngineReadyNative["readiness"]>;
 }
 
 export interface EngineSpawnerOptions {
@@ -40,6 +44,7 @@ export function createEngineSpawner(options: EngineSpawnerOptions) {
   const openChannel = options.openChannel ?? ((fd: number) => new Socket({ fd, readable: true, writable: true }));
   const engines = new Map<number, ConfinedEngine>();
   let accepting = true, broken = false, controlClosed = false, reported = false, readinessAttempted = false;
+  let resourceSlots: number | undefined;
   let tail = Promise.resolve(), closing: Promise<void> | undefined;
 
   // All requests use the same packet channel, so a reply always belongs to its sole pending request.
@@ -87,7 +92,7 @@ export function createEngineSpawner(options: EngineSpawnerOptions) {
     return closing;
   }
 
-  function spawn(input: Parameters<AsyncEngineSpawner["spawn"]>[0] = {}): Promise<ConfinedEngine> {
+  function spawn(input: Parameters<AsyncEngineSpawner["spawn"]>[0] = {}, staging = false): Promise<ConfinedEngine> {
     const { signal, deadlineMs } = input;
     if (!accepting || deadlineMs !== undefined && (!Number.isSafeInteger(deadlineMs) || deadlineMs <= 0)) return Promise.reject(refused());
     const cancelled = () => signal?.aborted || deadlineMs !== undefined && deadlineMs <= Date.now();
@@ -95,7 +100,7 @@ export function createEngineSpawner(options: EngineSpawnerOptions) {
       if (!accepting || cancelled()) throw refused();
       let descriptor: number | undefined;
       try {
-        const response = await native.exchange(controlFd, ENGINE_SPAWN, 0);
+        const response = await (staging ? native.stagingSpawn?.(controlFd) ?? Promise.reject(refused()) : native.exchange(controlFd, ENGINE_SPAWN, 0));
         descriptor = response.fd;
         // The native bridge owns wire validation; this client maps its checked status to busy.
         if (validId(response.status) && response.id === 0 && response.pid === 0 && descriptor === undefined) {
@@ -172,6 +177,7 @@ export function createEngineSpawner(options: EngineSpawnerOptions) {
           timer = setTimeout(() => reject(refused()), 30_000);
         })]);
         if (!accepting) throw refused();
+        resourceSlots = observed.readiness.slots;
         return observed;
       } catch { invalidate(); throw refused(); }
       finally { clearTimeout(timer); }
@@ -179,5 +185,28 @@ export function createEngineSpawner(options: EngineSpawnerOptions) {
   }
 
   try { native.prepareControl(controlFd); } catch { invalidate(); throw refused(); }
-  return { spawn, close, readiness };
+  return { spawn, close, readiness,
+    stagingSpawn: (input: Parameters<AsyncEngineSpawner["spawn"]>[0] = {}) => spawn(input, true),
+    stagingReadiness: () => enqueue(async () => {
+      if (!accepting || !native.stagingReadiness) throw refused();
+      try { return await native.stagingReadiness(controlFd); }
+      catch { invalidate(); throw refused(); }
+    }),
+    stagingSnapshot: (slot: number) => enqueue(async () => {
+      if (!accepting || !Number.isInteger(slot) || slot < 0 || resourceSlots === undefined || slot >= resourceSlots || !native.stagingSnapshot) throw refused();
+      let value: ReturnType<typeof stagingNativeSnapshot.parse> | undefined;
+      try {
+        const response = await native.stagingSnapshot(controlFd, slot);
+        // The native bridge returns only a status for a checked request failure.
+        const requestError = response !== null && typeof response === "object" && Object.keys(response).length === 1 &&
+          "status" in response && validId(response.status);
+        if (!requestError) {
+          value = stagingNativeSnapshot.parse(response);
+          if (value.slot !== slot) throw refused();
+        }
+      } catch { invalidate(); throw refused(); }
+      if (!value) throw refused();
+      return value;
+    }),
+  };
 }

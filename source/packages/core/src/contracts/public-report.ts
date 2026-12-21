@@ -1,3 +1,4 @@
+import { findingWording } from "../findings/presentation";
 import type { CleanFinding } from "../analysis/schemas";
 import type { SkippedFile } from "../analysis/code-agents/skipped-files";
 import type { FixDelta } from "../data/schema";
@@ -15,9 +16,11 @@ function projectDelta(delta: FixDelta | FindingDelta) {
 }
 
 // Intake and disk output share the same evidence projection; report presentation is added separately.
-export function projectPublicFinding(finding: CleanFinding, repository: (key: string | null) => string | null = key => key): CleanFinding {
+export function projectPublicFinding(finding: CleanFinding & Wording, repository: (key: string | null) => string | null = key => key,
+  options: { wording?: boolean } = {}): CleanFinding & Wording {
   const { kind, severity, title, cause, summary, category, question, excerpt } = finding;
   return { kind, severity, title, cause, summary, category, question, excerpt,
+    ...(options.wording ? findingWording(finding) ?? {} : {}),
     ...(finding.activity === undefined ? {} : { activity: findingActivitySchema.parse(finding.activity) }),
     siteRepo: repository(finding.siteRepo), site: finding.site && { path: finding.site.path, line: finding.site.line },
     otherSites: finding.otherSites.map(({ repo, path, line, excerpt }) => ({ repo: repository(repo)!, path, line, excerpt })),

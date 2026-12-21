@@ -29,6 +29,10 @@ static int integer(napi_env env, napi_value value, uint32_t *out) {
         napi_get_value_uint32(env, value, out) == napi_ok && (double)*out == number;
 }
 
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+#include "engine-staging-channel.c"
+#endif
+
 struct channel_state;
 struct control_watch {
     uv_timer_t timer;
@@ -167,6 +171,9 @@ struct exchange_work {
     uint32_t op, id, response[4];
     uint64_t observation;
     struct cf_engine_resource_response resources;
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+    struct cf_engine_staging_snapshot staging;
+#endif
 };
 
 // No Node APIs run here. The duplicate pins socket ownership until the worker has stopped using it.
@@ -178,7 +185,14 @@ static void execute_exchange(napi_env env, void *data) {
     if (send(work->fd, request, sizeof(request), MSG_NOSIGNAL | MSG_DONTWAIT) != sizeof(request) || !wait_response(work->fd)) goto done;
     uint32_t response[4] = {0};
     size_t expected = op == CF_ENGINE_RESOURCES ? sizeof(work->resources) : sizeof(response);
-    struct iovec bytes = {op == CF_ENGINE_RESOURCES ? (void *)&work->resources : response, expected};
+    void *destination = op == CF_ENGINE_RESOURCES ? (void *)&work->resources : response;
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+    if (op == CF_ENGINE_STAGING_SNAPSHOT) { expected = sizeof(work->staging); destination = &work->staging; }
+    int spawn = op == CF_ENGINE_SPAWN || op == CF_ENGINE_STAGING_SPAWN;
+#else
+    int spawn = op == CF_ENGINE_SPAWN;
+#endif
+    struct iovec bytes = {destination, expected};
     union { struct cmsghdr align; char bytes[CMSG_SPACE(16 * sizeof(int))]; } ancillary;
     memset(&ancillary, 0, sizeof(ancillary));
     struct msghdr message = { .msg_iov = &bytes, .msg_iovlen = 1, .msg_control = ancillary.bytes, .msg_controllen = sizeof(ancillary.bytes) };
@@ -195,6 +209,17 @@ static void execute_exchange(napi_env env, void *data) {
         }
     }
     if (size != (ssize_t)expected || message.msg_flags & (MSG_TRUNC | MSG_CTRUNC) || invalid) goto fail;
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+    if (op == CF_ENGINE_STAGING_SNAPSHOT) {
+        struct cf_engine_staging_snapshot *r = &work->staging;
+        if (descriptors || r->reserved || r->version != 1 || r->slot != id - 1 || r->status > INT32_MAX || r->id > INT32_MAX || r->pid > INT32_MAX ||
+            r->members > INT32_MAX || r->last_id > INT32_MAX || r->last_pid > INT32_MAX || r->wait_status > 65535 ||
+            r->oom_kill > 9007199254740991ULL || r->current > 9007199254740991ULL || (!r->id != !r->pid)) goto fail;
+        if (r->status && (r->id || r->pid || r->members || r->last_id || r->last_pid || r->wait_status || r->oom_kill || r->current)) goto fail;
+        work->ok = 1;
+        goto done;
+    }
+#endif
     if (op == CF_ENGINE_RESOURCES) {
         struct cf_engine_resource_response *r = &work->resources;
         if (descriptors || r->status || r->id || !r->pid || r->pid > INT32_MAX || r->contract != CF_ENGINE_CONTROL_CONTRACT ||
@@ -209,9 +234,9 @@ static void execute_exchange(napi_env env, void *data) {
     if (response[3]) goto fail;
     // Validate the wire reply here so TypeScript only classifies a checked native status as busy.
     if (response[0]) {
-        if (op != CF_ENGINE_SPAWN || response[0] > INT32_MAX || response[1] || response[2] || descriptors) goto fail;
-    } else if (response[1] == 0 || response[1] > INT32_MAX || (op == CF_ENGINE_SPAWN && response[2] == 0) || response[2] > INT32_MAX ||
-        (op == CF_ENGINE_SPAWN ? descriptors != 1 : descriptors != 0 || response[1] != id)) goto fail;
+        if (!spawn || response[0] > INT32_MAX || response[1] || response[2] || descriptors) goto fail;
+    } else if (response[1] == 0 || response[1] > INT32_MAX || (spawn && response[2] == 0) || response[2] > INT32_MAX ||
+        (spawn ? descriptors != 1 : descriptors != 0 || response[1] != id)) goto fail;
     if (received >= 0) {
         if (received < 3) goto fail;
         int type;
@@ -235,6 +260,20 @@ static void complete_exchange(napi_env env, napi_status status, void *data) {
     struct exchange_work *work = data;
     napi_value result, value;
     if (status != napi_ok || !work->ok || napi_create_object(env, &result) != napi_ok) goto fail;
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+    if (work->op == CF_ENGINE_STAGING_SNAPSHOT) {
+        if (work->staging.status) {
+            if (napi_create_uint32(env, work->staging.status, &value) != napi_ok || napi_set_named_property(env, result, "status", value) != napi_ok) goto fail;
+            goto resolve;
+        }
+        const char *names[] = { "version", "slot", "id", "pid", "members", "lastId", "lastPid", "waitStatus", "oomKill", "currentBytes" };
+        const double values[] = { work->staging.version, work->staging.slot, work->staging.id, work->staging.pid, work->staging.members,
+            work->staging.last_id, work->staging.last_pid, work->staging.wait_status, (double)work->staging.oom_kill, (double)work->staging.current };
+        for (size_t i = 0; i < sizeof(values) / sizeof(values[0]); i++)
+            if (napi_create_double(env, values[i], &value) != napi_ok || napi_set_named_property(env, result, names[i], value) != napi_ok) goto fail;
+        goto resolve;
+    }
+#endif
     if (work->op == CF_ENGINE_RESOURCES) {
         napi_value policy, readiness;
         if (napi_create_object(env, &policy) != napi_ok || napi_create_object(env, &readiness) != napi_ok) goto fail;
@@ -254,7 +293,11 @@ static void complete_exchange(napi_env env, napi_status status, void *data) {
     }
     const char *names[] = {"id", "pid", work->response[0] ? "status" : "fd"};
     const uint32_t values[] = {work->response[1], work->response[2], work->response[0] ? work->response[0] : (uint32_t)work->received};
-    for (int i = 0; i < (work->op == CF_ENGINE_SPAWN ? 3 : 2); i++)
+    for (int i = 0; i < (
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+        work->op == CF_ENGINE_STAGING_SPAWN ||
+#endif
+        work->op == CF_ENGINE_SPAWN ? 3 : 2); i++)
         if (napi_create_uint32(env, values[i], &value) != napi_ok || napi_set_named_property(env, result, names[i], value) != napi_ok) goto fail;
 resolve:
     if (napi_resolve_deferred(env, work->deferred, result) != napi_ok) goto fail;
@@ -300,6 +343,26 @@ static napi_value exchange(napi_env env, napi_callback_info info) {
         (op != CF_ENGINE_SPAWN && op != CF_ENGINE_KILL) || (op == CF_ENGINE_SPAWN && id != 0) || (op == CF_ENGINE_KILL && id == 0)) return refused(env);
     return start_exchange(env, fd, op, id, 0);
 }
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+static napi_value staging_readiness(napi_env env, napi_callback_info info) {
+    size_t count = 1; napi_value args[1]; uint32_t fd;
+    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count != 1 || !integer(env, args[0], &fd) || fd < 3) return refused(env);
+    return start_exchange(env, fd, CF_ENGINE_RESOURCES, 0, 0);
+}
+static napi_value staging_snapshot(napi_env env, napi_callback_info info) {
+    size_t count = 2;
+    napi_value args[2]; uint32_t fd, slot;
+    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count != 2 ||
+        !integer(env, args[0], &fd) || fd < 3 || !integer(env, args[1], &slot) || slot >= 32) return refused(env);
+    return start_exchange(env, fd, CF_ENGINE_STAGING_SNAPSHOT, slot + 1, 0);
+}
+static napi_value staging_spawn(napi_env env, napi_callback_info info) {
+    size_t count = 1;
+    napi_value args[1]; uint32_t fd;
+    if (napi_get_cb_info(env, info, &count, args, NULL, NULL) != napi_ok || count != 1 || !integer(env, args[0], &fd) || fd < 3) return refused(env);
+    return start_exchange(env, fd, CF_ENGINE_STAGING_SPAWN, 0, 0);
+}
+#endif
 static napi_value resource_readiness(napi_env env, napi_callback_info info) {
     size_t count = 2;
     napi_value args[2];
@@ -368,6 +431,17 @@ static napi_value initialize(napi_env env, napi_value exports) {
     state->env = env;
     if (napi_set_instance_data(env, state, NULL, NULL) != napi_ok || napi_add_env_cleanup_hook(env, dispose_channel_state, state) != napi_ok) { free(state); return refused(env); }
     const napi_property_descriptor properties[] = {
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+        {"stagingReadiness", NULL, staging_readiness, NULL, NULL, NULL, napi_default, NULL},
+        {"stagingSpawn", NULL, staging_spawn, NULL, NULL, NULL, napi_default, NULL},
+        {"stagingSnapshot", NULL, staging_snapshot, NULL, NULL, NULL, napi_default, NULL},
+        {"stagingPressure", NULL, staging_pressure, NULL, NULL, NULL, napi_default, NULL},
+        {"stagingInspect", NULL, staging_inspect, NULL, NULL, NULL, napi_default, NULL},
+        {"stagingCanary", NULL, canary, NULL, NULL, NULL, napi_default, NULL},
+        {"stagingPeer", NULL, read_peer, NULL, NULL, NULL, napi_default, NULL},
+        {"stagingStdio", NULL, stdio_flags, NULL, NULL, NULL, napi_default, NULL},
+        {"stagingLandlock", NULL, landlock_abi, NULL, NULL, NULL, napi_default, NULL},
+#endif
         {"readiness", NULL, resource_readiness, NULL, NULL, NULL, napi_default, NULL},
         {"exchange", NULL, exchange, NULL, NULL, NULL, napi_default, NULL},
         {"prepareControl", NULL, prepare_control, NULL, NULL, NULL, napi_default, NULL},

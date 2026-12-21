@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { findingAudienceSchema, fixDeltaSchema, fixFactsSchema } from "../data/finding-types";
+import { findingWording } from "../findings/presentation";
 import { findingActivitySchema } from "./finding-activity";
 
 // Owns both public report fields and the stricter saved-data intake profile.
@@ -81,8 +82,9 @@ export const intakeFinding = z.strictObject({
   otherSites: z.array(z.strictObject({ path: string.min(1), line,
     excerpt: string.trim().min(1), repo: nonblankText })),
   question: fields.question, fixes: z.array(intakeFix).min(1), activity: fields.activity, audience: fields.audience, siteRepo: nonblankText.nullable(),
-  sourceNotes: sourceNotes.nullable().optional(),
-}).refine(value => shortFindingFields(value));
+  sourceNotes: sourceNotes.nullable().optional(), ...wording,
+}).refine(value => shortFindingFields(value))
+  .refine(value => value.headline === undefined && value.ifLeft === undefined || findingWording(value) !== null);
 
 export const resultCheckFinding = publicFinding.superRefine((finding, context) => {
   let freeTextBytes = 0;

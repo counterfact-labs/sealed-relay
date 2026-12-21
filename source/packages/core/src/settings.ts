@@ -121,7 +121,7 @@ export function folderPartsEnabled(settings: CoreSettings): boolean {
 export function followupSettings(current: JobSettings, saved: JobSettings): JobSettings {
   // Model choices may travel as stage data instead of per-call settings.
   const quality = Object.fromEntries(Object.entries(filterAnalysisSettings(saved, "engine"))
-    .filter(([name]) => /^(?:CF_FINDING_|CF_READING_|CF_RECALL_|CF_MULTI_PASS$|CF_SPLIT_CHECK$|CF_SOURCE_NOTES$|CF_SOURCE_NOTES_VALID$|CF_PARALLEL_|CF_PASS_CONCURRENCY$|CF_PROMPT_AGREE$|CF_FIX_RULE_REUSE$)/.test(name)
+    .filter(([name]) => /^(?:CF_FINDING_|CF_READING_|CF_RECALL_|CF_MULTI_PASS$|CF_SPLIT_CHECK$|CF_SOURCE_NOTES$|CF_SOURCE_NOTES_VALID$|CF_PARALLEL_|CF_PASS_CONCURRENCY$|CF_PROMPT_AGREE$|CF_FIX_RULE_REUSE$|CF_REPOSITORY_FILE_IDENTITY$)/.test(name)
       && name !== "CF_FINDING_AUDIENCE"));
   return Object.freeze({ ...current, ...quality, CF_CODE_SCAN_PRIORITY: saved.CF_CODE_SCAN_PRIORITY, CF_PART_FILES: undefined });
 }

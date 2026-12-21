@@ -1,9 +1,10 @@
 import { createHash } from "node:crypto";
 import { stableStringify } from "@counterfact-labs/analysis-core/llm/stable-json";
+import { billingEndpointFor, compiledBillingEndpoint } from "./production-config";
 import { callAuthorization, deliveryReceipt, disabledProbeProvenance, reservationAction, reservationIdentity, type CallAuthorization, type DeliveryReceipt,
   type ReservationAction } from "../contract/messages";
 
-export const BILLING_ENDPOINT = "https://app.counterfactlabs.com/api/cli/relay-reservations";
+export const BILLING_ENDPOINT = billingEndpointFor();
 const audience = "https://counterfactlabs.com/relay-billing/v1";
 export type AuthorizeCall = Extract<ReservationAction, { action: "authorize" }>;
 export type CheckReservation = Extract<ReservationAction, { action: "check" }>;
@@ -26,13 +27,14 @@ export function createReservations(options: {
 }): Reservations & {
   readStoredSyntheticProvenance(input: Extract<ReservationAction, { action: "disabled-probe-provenance" }>): Promise<ReturnType<typeof disabledProbeProvenance.parse>>;
 } {
+  const endpoint = compiledBillingEndpoint();
   async function send(input: ReservationAction) {
     const body = reservationAction.parse(input);
     const nonce = "cf-relay-billing-v1:" + createHash("sha256")
       .update("counterfact.relay.billing-action.v1\n" + stableStringify(body)).digest("base64url");
     const evidence = await options.evidence({ audience, nonces: [nonce] });
     if (!/^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/.test(evidence) || evidence.length > 32 * 1024) throw new ReservationError();
-    return options.exchange(BILLING_ENDPOINT, body, { "x-relay-attestation": evidence });
+    return options.exchange(endpoint, body, { "x-relay-attestation": evidence });
   }
   async function receipt(input: UsageReport | DeliveryReport) {
     let snapshot: UsageReport | DeliveryReport;

@@ -152,7 +152,7 @@ async function structuredCall<T>(settings: JobSettings, client: Anthropic, call:
   } finally {
     call.signal?.removeEventListener("abort", estimateOnAbort);
   }
-  if (message.stop_reason === "refusal") throw new JobError("llm", "The model declined this request. Try again.");
+  if (message.stop_reason === "refusal") throw new JobError("model_declined", "The model declined this request.");
   const text = message.content.find(block => block.type === "text");
   if (text) {
     try { return format.parse(text.text); } catch (error) {

@@ -49,7 +49,7 @@ export async function runAttempt(request: RelayRequest, call: StructuredCall<unk
     estimated = event.estimated === true;
   };
   let outcome: ProviderUsage["outcome"] = "success", answer: RelayAnswer = { ok: false, nonce: request.nonce, code: "model_failed" };
-  let started = false, knownUnpaid = false;
+  let started = false, knownUnpaid = false, declined = false;
   let dispatchFailure: { error: unknown } | undefined;
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -107,6 +107,7 @@ export async function runAttempt(request: RelayRequest, call: StructuredCall<unk
     // The closed dispatch barrier leaves usage unknown for the existing recovery owner.
     if (dispatchFailure) throw dispatchFailure.error;
     outcome = failureOutcome(error);
+    declined = error instanceof JobError && error.code === "model_declined";
     knownUnpaid = error instanceof ProviderCallError && error.payment === "unpaid";
   }
   finally {
@@ -118,7 +119,7 @@ export async function runAttempt(request: RelayRequest, call: StructuredCall<unk
   if (counts && (counts.inputTokens + counts.cacheReadTokens + counts.cacheWriteTokens > limits.maxInputTokens ||
     counts.outputTokens > limits.maxOutputTokens || (counts.cacheWrite5mTokens ?? 0) + (counts.cacheWrite1hTokens ?? 0) > counts.cacheWriteTokens)) invalid = true;
   let usage: ProviderUsage;
-  const failureCode = outcome === "schema_refusal" ? "model_answer_invalid" : outcome === "leak_refusal" ? "leak_refused" : "model_failed";
+  const failureCode = declined ? "model_declined" : outcome === "schema_refusal" ? "model_answer_invalid" : outcome === "leak_refusal" ? "leak_refused" : "model_failed";
   if (started && (!counts && !knownUnpaid || invalid || estimated)) {
     // The server retains the attempt's worst-case spend. Its fixture requires zero counts on estimates.
     usage = { kind: "estimated", outcome: "unknown", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };

@@ -13,7 +13,7 @@ import { measureRuntimeFilesystem } from "./runtime-filesystem.ts";
 import { createWorkloadKms } from "./kms.ts";
 import { checkRuntimeEnvironment } from "../contract/runtime-environment.ts";
 import { createRelayServer, type ServerOptions } from "./server.ts";
-import { validateProductionRelease, withProductionStartupConfig } from "./production-config.ts";
+import { compiledBillingEndpoint, validateProductionRelease, withProductionStartupConfig } from "./production-config.ts";
 import type { Runtime } from "./production-runtime-types.ts";
 import type { ProductionCallInput } from "./production-call-runtime.ts";
 import { createRelayClock, type RelayClock } from "./clock.ts";
@@ -29,7 +29,8 @@ export type StartupDependencies = {
   measure?: typeof measureRuntimeFilesystem;
   readFile?: (path: string) => Promise<string>;
   createKms?: (config: ReturnType<typeof validateProductionRelease> & { now(): number }) => Pick<ReturnType<typeof createWorkloadKms>, "unwrapKey" | "decryptModelCredential">;
-  launcher?: Pick<ReturnType<typeof createConfidentialSpaceClient>, "issueEvidence" | "channelEvidence">;
+  launcher?: Pick<ReturnType<typeof createConfidentialSpaceClient>, "issueEvidence" | "channelEvidence"> &
+    Partial<Pick<ReturnType<typeof createConfidentialSpaceClient>, "issueFederationToken">>;
   createProvider?: (options: ConstructorParameters<typeof Anthropic>[0]) => Anthropic;
   createServer?: (options: ServerOptions) => ProductionServer;
   listen?: (server: ProductionServer, port: number) => Promise<void>;
@@ -89,6 +90,7 @@ export function createStartup<Resource extends StartupResource | undefined>(inpu
       checkRuntimeEnvironment(dependencies.env ?? process.env);
       const { bundlePath, enginePath, modelCredentialPath, providerAddress, billingEndpoint, port, ...release } = input;
       const config = validateProductionRelease(release);
+      if (config.billingEndpoint !== compiledBillingEndpoint()) throw new Error();
       composition.validate(config);
       if (bundlePath !== config.bundlePath || enginePath !== config.enginePath || modelCredentialPath !== config.modelCredentialPath ||
         providerAddress !== config.providerAddress || billingEndpoint !== config.billingEndpoint || port !== config.port) throw new Error();
@@ -101,6 +103,7 @@ export function createStartup<Resource extends StartupResource | undefined>(inpu
       // Delay KMS construction until that boundary, so invalid releases never contact the launcher.
       let kms: ReturnType<NonNullable<StartupDependencies["createKms"]>> | undefined;
       const launcher = dependencies.launcher ?? createConfidentialSpaceClient();
+      if (config.stagingEvidenceRecipient && !launcher.issueFederationToken) throw new Error();
       const wallNow = dependencies.now ? () => dependencies.now!() * 1000 : Date.now;
       const nowSeconds = () => Math.floor(clock!.now() / 1000);
       const getKms = async () => {
@@ -141,8 +144,12 @@ export function createStartup<Resource extends StartupResource | undefined>(inpu
       if (closed) throw new Error();
       await runtime.checkPolicy();
       if (closed) throw new Error();
+      if (config.stagingNativeAcceptance && !runtime.stagingAcceptance) throw new Error();
       const health = createHealthHandler({
         now: clock!.now,
+        ...(config.stagingEvidenceRecipient ? { staging: { recipient: config.stagingEvidenceRecipient, tokenAudience: config.tokenAudience,
+          ...(config.stagingNativeAcceptance ? { nativeReport: runtime.stagingAcceptance, nativePolicySha256: config.stagingNativePolicySha256 } : {}),
+          issueFederationToken: (binding: Parameters<typeof launcher.issueEvidence>[0]) => launcher.issueFederationToken!(binding) } } : {}),
         release: { releaseId: config.releaseId, relayVersion: config.relayVersion,
           bundleVersion: config.bundleVersion, workloadPolicySha256: config.workloadPolicySha256 },
         measure: dependencies.measure ?? measureRuntimeFilesystem,

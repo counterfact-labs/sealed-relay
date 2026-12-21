@@ -1,6 +1,6 @@
 import { fileAnalysisPlanSchema } from "./analysis-planning";
 import { z } from "zod";
-import { RelayFrameSizeError, StructuredOutputError, RelayProtocolError } from "./model-errors";
+import { RelayFrameSizeError, StructuredOutputError, RelayProtocolError, ModelDeclinedError } from "./model-errors";
 import { analysisSourcePath, analysisSourceHash, analysisSourceCommit } from "./analysis-source";
 import type { CoreSettings, JobSettings } from "../settings";
 import { costCurveCommandSchema, costCurveAnswerSchema, type CostCurveCommand, type CostCurveAnswer } from "./cost-curve";
@@ -25,33 +25,33 @@ export const ANALYSIS_SETTING_NAMES = Object.freeze([
   "CF_FINDING_RECALL", "CF_FINDING_RECALL_VARIANT", "CF_FINDING_SECOND_OPINION_MODEL", "CF_FINDING_SECOND_OPINION_PROVIDER",
   "CF_FIX_RULE_REUSE", "CF_FIX_EXPECTED_OUTCOME", "CF_UNTRUSTED_CONTENT_CHECK", "CF_FINDING_BETTER_AS_CODE", "CF_CODE_AGENTS", "CF_CODE_AGENTS_MODEL",
   "CF_FINDING_DEDUPE", "CF_ANALYSIS_IMPORTED_AGENTS", "CF_RECALL_SIGNALS", "CF_READING_NOTE_AGENT_ONLY", "CF_SPLIT_HELPER_TOOLS",
-  "CF_CODE_SCAN_PRIORITY", "CF_CODE_PROMPT_LOADERS", "CF_CODE_PROMPT_FUNCTIONS", "CF_CODE_PROMPT_SENT", "CF_READING_PRIORITY", "CF_LOCAL_SYMLINK_GUARD", "CF_IMPORT_EXAMPLE_FILTER", "CF_IMPORT_OUTSIDE_LOADERS", "CF_SECRET_SCAN", "CF_RESPECT_GITIGNORE",
+  "CF_CODE_SCAN_PRIORITY", "CF_CODE_PROMPT_LOADERS", "CF_CODE_PROMPT_FUNCTIONS", "CF_CODE_PROMPT_SENT", "CF_READING_PRIORITY", "CF_LOCAL_SYMLINK_GUARD", "CF_IMPORT_EXAMPLE_FILTER", "CF_IMPORT_OUTSIDE_LOADERS", "CF_SECRET_SCAN", "CF_RESPECT_GITIGNORE", "CF_AGENT_HIDDEN_DIRS",
   "CF_IMPORT_COVERAGE", "CF_IMPORT_FRAMEWORK_GRAPH", "CF_IMPORT_LEXICAL_FACTS", "CF_IMPORT_PROMPT_FIELDS", "CF_IMPORT_YAML_FLOW_LISTS", "CF_IMPORT_MANIFEST", "CF_IMPORT_SCOPED_SCAN", "CF_IMPORT_SCOPES", "CF_IMPORT_AGENT_PAGES",
   "CF_IMPORT_INCLUDE_EXAMPLES", "CF_IMPORT_WEAK_CODE_FALLBACK", "CF_FILE_SCOPE", "CF_SCOPE_CHOICES", "CF_FOLDER_PARTS", "CF_PART_FILES", "CF_LOCAL_IMPORT_RESOLUTION", "CF_PYTHON_SRC_IMPORTS", "CF_MULTI_ENTRY",
-  "CF_IMPORT_GUIDES_AS_PROMPT", "CF_CONFIGURATION_GUIDE_PROMPT", "CF_CHOOSE_AGENT", "CF_IMPORT_PROPOSAL", "CF_LOCAL_COMMITTED_ONLY", "CF_LOCAL_GITIGNORE_OUTPUT", "CF_LOCAL_ARCHITECTURE",
+  "CF_IMPORT_GUIDES_AS_PROMPT", "CF_CONFIGURATION_GUIDE_PROMPT", "CF_CHOOSE_AGENT", "CF_IMPORT_PROPOSAL", "CF_PROPOSAL_FILES", "CF_LOCAL_COMMITTED_ONLY", "CF_LOCAL_BATCH_BLOBS", "CF_SECRET_PREFLIGHT", "CF_SECRET_TEST_SKIP", "CF_LOCAL_GITIGNORE_OUTPUT", "CF_LOCAL_ARCHITECTURE",
   "CF_REFUSE_TOO_LARGE", "CF_COST_FINDINGS", "CF_COST_CURVE", "CF_FINDING_AUDIENCE", "CF_NOT_ACTIVE_GROUP", "CF_FINDING_HEADLINES", "CF_IMPORT_LAYOUTS", "CF_DISCOVERY_SKILLS", "CF_IMPORT_CALLS", "CF_PROMPT_CACHE", "CF_MODEL_READER", "CF_LEGACY_TOOL_LISTS", "CF_RESULT_SAFETY_CHECK", "CF_RELAY_ANALYSIS",
-  "CF_CHECK_FIX", "CF_WHAT_CHANGED", "CF_FINDING_DECLINE", "CF_REPOSITORY_PROJECTS",
-  "CF_DEFINITION_PARTS", "CF_FINDING_NAME_GROUNDING",
+  "CF_CHECK_FIX", "CF_WHAT_CHANGED", "CF_FINDING_DECLINE", "CF_REPOSITORY_PROJECTS", "CF_REPOSITORY_FILE_IDENTITY",
+  "CF_DEFINITION_PARTS", "CF_FINDING_NAME_GROUNDING", "CF_MODEL_DECLINED_MESSAGE",
 ] as const);
 
 // Upload checks and local output choices run only in the CLI.
 // Cost workflows use their own authenticated command contract instead of generic engine settings.
 // Saved client choices stay outside relay settings so older signed envelopes remain valid.
 const engineSettingNames = ANALYSIS_SETTING_NAMES.filter(name => name !== "CF_ARCHIVE_LIMITS" && name !== "CF_RESULT_SAFETY_CHECK"
-  && name !== "CF_LOCAL_COMMITTED_ONLY" && name !== "CF_LOCAL_GITIGNORE_OUTPUT" && name !== "CF_LOCAL_ARCHITECTURE"
+  && name !== "CF_LOCAL_COMMITTED_ONLY" && name !== "CF_LOCAL_BATCH_BLOBS" && name !== "CF_SECRET_PREFLIGHT" && name !== "CF_SECRET_TEST_SKIP" && name !== "CF_LOCAL_GITIGNORE_OUTPUT" && name !== "CF_LOCAL_ARCHITECTURE"
   && name !== "CF_COST_CURVE"
   && name !== "CF_FILE_SCOPE" && name !== "CF_SCOPE_CHOICES" && name !== "CF_LOCAL_IMPORT_RESOLUTION" && name !== "CF_PYTHON_SRC_IMPORTS" && name !== "CF_MULTI_ENTRY" && name !== "CF_RELAY_ANALYSIS"
   && name !== "CF_CHECK_FIX" && name !== "CF_WHAT_CHANGED" && name !== "CF_FINDING_DECLINE");
 // Preparation settings cross the session, while model requests keep their existing vocabulary.
 const requestSettingNames = engineSettingNames.filter(name => name !== "CF_FIX_RULE_REUSE" && name !== "CF_CODE_SCAN_PRIORITY" && name !== "CF_RAISED_READ_LIMITS" && name !== "CF_AUTO_SPLIT" && name !== "CF_CROSS_FOLDER_AGENTS"
-  && name !== "CF_FOLDER_PARTS" && name !== "CF_SKIPPED_FILES" && name !== "CF_PART_FILES" && name !== "CF_REQUEST_ESTIMATES" && name !== "CF_REQUEST_FRAME_BUDGET" && name !== "CF_IMPORT_OUTSIDE_LOADERS" && name !== "CF_SECRET_SCAN" && name !== "CF_RESPECT_GITIGNORE" &&
+  && name !== "CF_FOLDER_PARTS" && name !== "CF_SKIPPED_FILES" && name !== "CF_PART_FILES" && name !== "CF_REQUEST_ESTIMATES" && name !== "CF_REQUEST_FRAME_BUDGET" && name !== "CF_IMPORT_OUTSIDE_LOADERS" && name !== "CF_SECRET_SCAN" && name !== "CF_RESPECT_GITIGNORE" && name !== "CF_AGENT_HIDDEN_DIRS" &&
   name !== "CF_IMPORT_COVERAGE" && name !== "CF_IMPORT_FRAMEWORK_GRAPH" && name !== "CF_IMPORT_LEXICAL_FACTS" && name !== "CF_IMPORT_PROMPT_FIELDS" && name !== "CF_IMPORT_YAML_FLOW_LISTS" && name !== "CF_IMPORT_MANIFEST" && name !== "CF_IMPORT_SCOPED_SCAN" &&
   name !== "CF_REFUSE_TOO_LARGE" && name !== "CF_IMPORT_SCOPES" && name !== "CF_IMPORT_AGENT_PAGES" && name !== "CF_IMPORT_INCLUDE_EXAMPLES" && name !== "CF_IMPORT_WEAK_CODE_FALLBACK" && name !== "CF_IMPORT_GUIDES_AS_PROMPT" && name !== "CF_CONFIGURATION_GUIDE_PROMPT" && name !== "CF_CHOOSE_AGENT"
-  && name !== "CF_IMPORT_PROPOSAL" && name !== "CF_FINDING_AUDIENCE" && name !== "CF_MECHANICAL_CHECKS" && name !== "CF_COST_FINDINGS" && name !== "CF_NOT_ACTIVE_GROUP" && name !== "CF_FINDING_TOOL_RECALL" && name !== "CF_CODE_PROMPT_SENT" && name !== "CF_REPOSITORY_PROJECTS"
-  && name !== "CF_HISTORY_CONTEXT" && name !== "CF_DEFINITION_PARTS" && name !== "CF_FINDING_NAME_GROUNDING" && name !== "CF_SOURCE_NOTES_VALID");
+  && name !== "CF_PROPOSAL_FILES" && name !== "CF_IMPORT_PROPOSAL" && name !== "CF_FINDING_AUDIENCE" && name !== "CF_MECHANICAL_CHECKS" && name !== "CF_COST_FINDINGS" && name !== "CF_NOT_ACTIVE_GROUP" && name !== "CF_FINDING_TOOL_RECALL" && name !== "CF_CODE_PROMPT_SENT" && name !== "CF_REPOSITORY_PROJECTS"
+  && name !== "CF_MODEL_DECLINED_MESSAGE" && name !== "CF_HISTORY_CONTEXT" && name !== "CF_DEFINITION_PARTS" && name !== "CF_FINDING_NAME_GROUNDING" && name !== "CF_SOURCE_NOTES_VALID" && name !== "CF_REPOSITORY_FILE_IDENTITY");
 
 // Placement and cost experiments never change the identity of a chosen scope or import page.
-const identitySettingNames = ANALYSIS_SETTING_NAMES.filter(name => name !== "CF_RELAY_ANALYSIS" && name !== "CF_COST_CURVE" && name !== "CF_REPOSITORY_PROJECTS");
+const identitySettingNames = ANALYSIS_SETTING_NAMES.filter(name => name !== "CF_RELAY_ANALYSIS" && name !== "CF_SECRET_PREFLIGHT" && name !== "CF_SECRET_TEST_SKIP" && name !== "CF_PROPOSAL_FILES" && name !== "CF_COST_CURVE" && name !== "CF_REPOSITORY_PROJECTS" && name !== "CF_LOCAL_BATCH_BLOBS" && name !== "CF_MODEL_DECLINED_MESSAGE");
 
 export function filterAnalysisSettings(env: CoreSettings, scope: "request" | "saved" | "engine" | "identity" = "request"): CoreSettings {
   const names = scope === "saved" ? ANALYSIS_SETTING_NAMES : scope === "identity" ? identitySettingNames : scope === "engine" ? engineSettingNames : requestSettingNames;
@@ -74,7 +74,7 @@ export { ANALYSIS_PROTOCOL, DECLARED_ANALYSIS_PROTOCOL, analysisCapabilities } f
 const string = z.string();
 const count = z.number().int().nonnegative().safe();
 const line = z.number().int().positive().safe();
-export const analysisFailureCode = z.enum(["bad_request", "folder_too_large", "unavailable", "reservation", "leak_refused", "cancelled", "relay_frame_too_large", "model_answer_invalid", "relay_protocol_invalid"]);
+export const analysisFailureCode = z.enum(["bad_request", "folder_too_large", "unavailable", "reservation", "leak_refused", "cancelled", "relay_frame_too_large", "model_answer_invalid", "relay_protocol_invalid", "model_declined"]);
 export type AnalysisFailureCode = z.infer<typeof analysisFailureCode>;
 
 export function analysisCallFailureCode(code: string): AnalysisFailureCode {
@@ -82,11 +82,18 @@ export function analysisCallFailureCode(code: string): AnalysisFailureCode {
   return parsed.success ? parsed.data : "unavailable";
 }
 
+/** Both session failure frames use the same declared client support; internal errors keep their cause. */
+export function analysisClientFailureCode(code: string, settings: CoreSettings): AnalysisFailureCode {
+  const failure = analysisCallFailureCode(code);
+  return failure === "model_declined" && settings.CF_MODEL_DECLINED_MESSAGE !== "1" ? "unavailable" : failure;
+}
+
 /** Internal stages tag only public categories; transport boundaries never expose exception details. */
 export function analysisFailure(code: AnalysisFailureCode) {
   if (code === "relay_frame_too_large") return new RelayFrameSizeError();
   if (code === "model_answer_invalid") return new StructuredOutputError();
   if (code === "relay_protocol_invalid") return new RelayProtocolError();
+  if (code === "model_declined") return new ModelDeclinedError();
   return Object.assign(new Error(code), { code });
 }
 export const ANALYSIS_DATA_FRAME_BYTES = 1024 * 1024;
@@ -249,11 +256,12 @@ export function relayAnalysisV2Schemas<P extends z.ZodType>(owners: {
     ...analysisAdvance.out.options.map(option => option.extend(nextIdentity)),
   ]));
   const ready = z.strictObject({ kind: z.literal("ready"), plan: owners.plan,
-    finalFiles: context.finalFiles, analysisSize: context.analysisSize, membership: context.membership });
-  const agentChoice = z.strictObject({ kind: z.literal("agent_choice"), choice: owners.choice });
-  const proposalRefused = z.strictObject({ kind: z.literal("proposal_refused") });
+    finalFiles: context.finalFiles, analysisSize: context.analysisSize, membership: context.membership, proposalOmissions: context.proposalOmissions });
+  const agentChoice = z.strictObject({ kind: z.literal("agent_choice"), choice: owners.choice, proposalOmissions: context.proposalOmissions });
+  const proposalRefused = z.strictObject({ kind: z.literal("proposal_refused"), proposalOmissions: context.proposalOmissions });
   const filePlan = z.strictObject({ kind: z.literal("file_plan"), plan: fileAnalysisPlanSchema });
-  const preparationOutcome = z.union([ready, agentChoice, proposalRefused, filePlan]);
+  const ciSetup = z.strictObject({ kind: z.literal("ci_setup"), agents: context.ciSetupAgents });
+  const preparationOutcome = z.union([ready, agentChoice, proposalRefused, filePlan, ciSetup]);
   const resultBody = z.strictObject({ finalFiles: context.finalFiles, report: owners.report, membership: context.membership,
     architecture: projectArchitectureSchema.optional() });
   const finalResult = resultBody.extend({ ...nextIdentity, type: z.literal("result") });
@@ -262,7 +270,7 @@ export function relayAnalysisV2Schemas<P extends z.ZodType>(owners: {
   const checkFixFinalResult = checkFixAnalysisResult.extend(nextIdentity);
   const sessionFinalResult = z.union([finalResult, checkFixFinalResult, costFinalResult]);
   const plan = dataFrame(z.strictObject({ ...nextIdentity, type: z.literal("plan"), sequence: count,
-    plan: owners.plan, finalFiles: context.finalFiles, analysisSize: context.analysisSize, membership: context.membership }));
+    plan: owners.plan, finalFiles: context.finalFiles, analysisSize: context.analysisSize, membership: context.membership, proposalOmissions: context.proposalOmissions }));
   const planProfile = owners.planChunks;
   const resultProfile = owners.resultChunks;
   const planChunk = dataFrame(planProfile.chunk.safeExtend({ ...nextIdentity, type: z.literal("plan_chunk"), sequence: count,
@@ -277,11 +285,12 @@ export function relayAnalysisV2Schemas<P extends z.ZodType>(owners: {
   const cancelled = z.strictObject({ ...nextIdentity, type: z.literal("cancelled") });
   const response = dataFrame(z.union([needFiles, needListing, plan, sealedDelivery, callFailure, dataFrame(sessionFinalResult),
     planChunk, resultChunk, refused, cancelled,
-    z.strictObject({ ...nextIdentity, type: z.literal("agent_choice"), choice: owners.choice }),
-    z.strictObject({ ...nextIdentity, type: z.literal("proposal_refused") }),
+    z.strictObject({ ...nextIdentity, type: z.literal("agent_choice"), choice: owners.choice, proposalOmissions: context.proposalOmissions }),
+    z.strictObject({ ...nextIdentity, type: z.literal("proposal_refused"), proposalOmissions: context.proposalOmissions }),
     z.strictObject({ ...nextIdentity, type: z.literal("file_plan"), plan: fileAnalysisPlanSchema }),
+    z.strictObject({ ...nextIdentity, type: z.literal("ci_setup"), agents: context.ciSetupAgents }),
   ]));
-  const clientOutcome = z.union([resultBody.extend({ kind: z.literal("result") }), agentChoice, proposalRefused, filePlan]);
+  const clientOutcome = z.union([resultBody.extend({ kind: z.literal("result") }), agentChoice, proposalRefused, filePlan, ciSetup]);
   const capabilities = analysisCapabilitiesV2();
   return { start, ordinaryStart, checkFixStart, cancel, advance, needFiles, needListing, ready, preparationOutcome, resultBody, finalResult, costResultBody, costFinalResult, checkFixFinalResult, sessionFinalResult,
     plan, planChunk, resultChunk, sealedDelivery, callFailure, refused, cancelled, response, clientOutcome, capabilities };

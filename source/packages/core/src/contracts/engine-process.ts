@@ -56,10 +56,11 @@ export function engineProcessSchemas<I extends z.ZodType, A extends z.ZodType>(o
   const prepare = z.union([ordinaryPrepare, ordinaryPrepare.omit({ costCurve: true }).extend(checkFixSelection.shape)]);
   const preparedOutcome = z.discriminatedUnion("kind", [
     z.strictObject({ kind: z.literal("ready"), calls: z.array(plannedCallDescriptionSchema),
-      finalFiles: context.finalFiles, analysisSize: context.analysisSize, membership: context.membership }),
-    z.strictObject({ kind: z.literal("agent_choice"), choice: agentChoiceSchema }),
-    z.strictObject({ kind: z.literal("proposal_refused") }),
+      finalFiles: context.finalFiles, analysisSize: context.analysisSize, membership: context.membership, proposalOmissions: context.proposalOmissions }),
+    z.strictObject({ kind: z.literal("agent_choice"), choice: agentChoiceSchema, proposalOmissions: context.proposalOmissions }),
+    z.strictObject({ kind: z.literal("proposal_refused"), proposalOmissions: context.proposalOmissions }),
     z.strictObject({ kind: z.literal("file_plan"), plan: fileAnalysisPlanSchema }),
+    z.strictObject({ kind: z.literal("ci_setup"), agents: context.ciSetupAgents }),
   ]);
   const prepared = z.strictObject({ type: z.literal("prepared"), requestId, prepared: preparedOutcome });
   const run = z.strictObject({ type: z.literal("run"), requestId, findingsOnly: z.boolean() });

@@ -8,8 +8,9 @@ import { releaseConfig, reviewedBaseDiffIds, type ReleaseConfig } from "../relea
 import { inspectImage } from "../oci.ts";
 import { hashBytes } from "../command.ts";
 import { compileNativeBootstrap } from "../native-bootstrap.ts";
-import { bundleNativeChild, compileNativeAssets } from "../native-assets.ts";
+import { bundleNativeChild, compileNativeAssets, readNativeBuildSelection } from "../native-assets.ts";
 import { imageFiles } from "../../../relay/production-config.ts";
+import { writeExclusiveFile } from "../private-directory.ts";
 
 type ImageRecord = {
   config: ReleaseConfig; baseDiffIds: string[]; payloadSha256: Record<string, string>;
@@ -20,13 +21,14 @@ type Reproduction = { relayVersion: string; nodeVersion: string; esbuildVersion:
 const [source, context, metadata, input, artifact, mode] = process.argv.slice(2);
 const record = JSON.parse(await readFile(metadata, "utf8")) as Reproduction;
 const childSha256 = checkedChildHash(record);
+const nativeBuild = readNativeBuildSelection(await readFile(join(source, "relay/production-release.ts"), "utf8"));
 verifyCompilerToolchain(record);
 await mkdir(context);
 if (mode === "runtime") {
   const runtime = await bundleRuntime({ source, entryPoint: "relay/production-server.ts", forbidden: [] });
   if (hashBytes(runtime.contents) !== record.runtimeSha256) throw new Error("Runtime differs from release");
   await writeFile(join(context, "runtime.mjs"), runtime.contents, { mode: 0o444 });
-  if (childSha256 !== undefined && hashBytes((await bundleNativeChild({ source, forbidden: [] })).contents) !== childSha256)
+  if (childSha256 !== undefined && hashBytes((await bundleNativeChild({ source, forbidden: [], ...nativeBuild.options })).contents) !== childSha256)
     throw new Error("Analysis child differs from release");
   process.stdout.write(JSON.stringify({ runtimeSha256: hashBytes(runtime.contents), runtimeInputs: runtime.inputs.length }));
 } else {
@@ -39,12 +41,12 @@ if (mode === "runtime") {
   const encoded = await readFile(join(input, "model-credential.enc"), "utf8");
   const credential = Buffer.from(encoded.trim(), "base64");
   if (hashBytes(credential) !== image.modelCredentialSha256) throw new Error("Credential input differs from release");
-  const bootstrap = await compileNativeBootstrap(source, join(source, ".native-build"), config);
+  const bootstrap = await compileNativeBootstrap(source, join(source, ".native-build"), { ...config, ...nativeBuild.options });
   if (bootstrap.sha256 !== image.payloadSha256["app/lock-root"]) throw new Error("Native bootstrap differs from release");
   const publicKey = join(source, ".release.pub");
-  await writeFile(publicKey, image.publicKey, { flag: "wx", mode: 0o444 });
+  await writeExclusiveFile(publicKey, image.publicKey, 0o444);
   const nativeAssets = config.engine ? await compileNativeAssets({ source, scratch: context, compiler: config.nativeCompiler!,
-    policy: config.engineResources, forbidden: [] }) : undefined;
+    policy: config.engineResources, forbidden: [], ...nativeBuild.options }) : undefined;
   await stageRuntime({ release: config, nativeAssets, ...(config.engine ? { engine: join(input, "engine-sealed.json"), enginePin: config.engine } : {}), source, destination: context, bundle: join(input, "sealed.json"), publicKey,
     bootstrap: await readFile(bootstrap.path), credential, forbidden: [] });
   const names = [".dockerignore", "Dockerfile", ...Object.keys(imageFiles(!!config.engine))];

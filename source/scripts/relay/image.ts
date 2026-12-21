@@ -10,7 +10,8 @@ import { join, relative, resolve, sep } from "node:path";
 import { regularFile } from "./command";
 import { scanBytes } from "./image-content";
 import { credentialFileBytes } from "./credential-file";
-import { imageInventory, nativeAssetInventory } from "../../relay/production-config";
+import { imageInventory, matchBillingProfile, nativeAssetInventory } from "../../relay/production-config";
+import { readProductionRelease } from "./production-release-source";
 import { reviewedRuntimeDefines, reviewedRuntimeEntry, type BuildCompositionSettings, type ImageReleaseInputs } from "./release-config";
 
 type StageOptions = { source: string; destination: string; bundle: string;
@@ -25,8 +26,13 @@ export async function stageRuntime(options: StageOptions): Promise<{ inputs: str
   const release = options.release ? { ...options.release,
     engine: options.engine ?? options.enginePin ?? options.release.engine } : undefined;
   const entryPoint = reviewedRuntimeEntry(release);
+  if (release) {
+    const pins = readProductionRelease((await regularFile(join(options.source, "relay/production-release.ts"))).toString("utf8"));
+    matchBillingProfile(pins.billingProfile, release.billingProfile);
+  }
+  const define = reviewedRuntimeDefines(release, options.compositionSettings);
   await mkdir(options.destination, { recursive: true });
-  const runtime = await bundleRuntime({ ...options, entryPoint, define: reviewedRuntimeDefines(release, options.compositionSettings) });
+  const runtime = await bundleRuntime({ ...options, entryPoint, define });
   await stageRuntimeFiles(options, runtime.contents);
   return { inputs: runtime.inputs };
 }
