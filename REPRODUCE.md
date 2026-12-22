@@ -1,8 +1,8 @@
-# Reproduce relay 1.1.2
+# Reproduce relay 1.1.3
 
 The target OCI manifest digest is
-`sha256:71470ac666c4808843694d1b4e8748c2442d8c64d3f5215d4e853c6bedfd3ce2`.
-The [trust page](releases/v1.1.2/TRUST.md) maps the proposed `v1.1.2` source tag
+`sha256:118accaf64879512bbb98db75e5e7b7f7975fa8e4cda19c434b30254a58d0976`.
+The [trust page](releases/v1.1.3/TRUST.md) maps the proposed `v1.1.3` source tag
 to this digest. This preparation creates no tag and publishes no remote changes.
 See [REPORT.md](REPORT.md) for the local result and its limits.
 
@@ -14,9 +14,9 @@ refuses Git metadata and any other additional files. Run with Node **24.21.0**
 and npm **11.19.0**:
 
 ```bash
-mkdir /tmp/relay-112-source
-git archive HEAD | tar -x -C /tmp/relay-112-source
-cd /tmp/relay-112-source
+mkdir /tmp/relay-113-source
+git archive HEAD | tar -x -C /tmp/relay-113-source
+cd /tmp/relay-113-source
 sha256sum --strict -c SHA256SUMS
 node --test tools/reproduce.test.ts
 node --test tools/reproduce-paths.test.ts tools/native-compiler.test.ts
@@ -26,92 +26,37 @@ Choose new output directories outside the snapshot. The tool installs
 integrity-locked npm dependencies separately in two copies, with lifecycle
 scripts disabled. It checks both runtime bundles, both analysis child bundles,
 and both rebuilt customer verifier bundles. Leave TypeScript stripping enabled.
-The source and build owners retain the release bytes except for the explicit
-staging-hostname redaction below.
+The source and build owners are the exported release bytes; no source redaction
+was needed for this release.
 
-## Public source redaction
-
-The supplied export introduces a staging service hostname absent from the earlier
-releases. The hostname is replaced by `REDACTED_STAGING_HOSTNAME` in
-`source/relay/production-config.ts` and the two customer verifier bundles.
-The release runtime and context pins remain the original values. **The public
-snapshot therefore cannot reproduce the release runtime or image unchanged.**
-Without local source restoration, the runtime command fails with
-`Runtime differs from release`. Supplying local paths as described below removes
-the null-path schema failure; it does not resolve this hostname gap.
-
-A holder of the original Step 4 export can restore the three original files in
-a disposable clean snapshot. Set `RELAY_SOURCE_EXPORT` to that local export.
-The following checks the exact original hashes before copying and updates only
-their inventory entries. Those original files are an additional unavailable
-public input; this local procedure does not close that public gap.
+Then run the runtime check:
 
 ```bash
-python3 - "$RELAY_SOURCE_EXPORT" <<'PYTHON'
-from pathlib import Path
-import hashlib,json,sys
-original=Path(sys.argv[1])
-files={
-    "source/relay/production-config.ts": {
-        "source": "source/relay/production-config.ts",
-        "sha256": "f0842d0d5766144c92cbe09f2c5d18c9379385bcc5485c2c13c2f5c0a21fb348"
-    },
-    "tools/customer-verify.mjs": {
-        "source": "tools/customer-verify.mjs",
-        "sha256": "94bfc769758bf19f31ed3a2738c5ca906f0c97351ace1f4ef2732a2e22334742"
-    },
-    "releases/v1.1.2/customer-verify.mjs": {
-        "source": "tools/customer-verify.mjs",
-        "sha256": "94bfc769758bf19f31ed3a2738c5ca906f0c97351ace1f4ef2732a2e22334742"
-    }
-}
-replacements={}
-for target,pin in files.items():
-    payload=(original/pin['source']).read_bytes()
-    assert hashlib.sha256(payload).hexdigest()==pin['sha256'], 'Original export file differs'
-    replacements[target]=payload
-for target,payload in replacements.items():
-    Path(target).write_bytes(payload)
-sums=Path('SHA256SUMS')
-lines=[]
-for line in sums.read_text().splitlines():
-    expected,name=line.split('  ',1)
-    if name in replacements:
-        expected=hashlib.sha256(replacements[name]).hexdigest()
-    lines.append(expected+'  '+name)
-sums.write_text('\n'.join(lines)+'\n')
-print('Restored the three original export files; release pin values are unchanged.')
-PYTHON
-```
-
-After restoring the original source files, run the runtime check:
-
-```bash
-node tools/reproduce.mjs --runtime-only /tmp/relay-112-runtime-check
+node tools/reproduce.mjs --runtime-only /tmp/relay-113-runtime-check
 ```
 
 ## Complete image
 
-The exact encrypted inputs are published beside the [release page](releases/v1.1.2/TRUST.md):
+The exact encrypted inputs are published beside the [release page](releases/v1.1.3/TRUST.md):
 `sealed.json`, `engine-sealed.json`, and `model-credential.enc`.
 Their image file hashes, decoded credential ciphertext hash, public verification
 key, ordered base diff IDs, payload hashes, context hash, OCI manifest digest,
 and toolchain/compiler pins are in `reproduction.json.image`.
-The [input provenance](releases/v1.1.2/INPUTS.md) explains their sources.
+The [input provenance](releases/v1.1.3/INPUTS.md) explains their sources.
 
 ### Reproducer-owned paths
 
 Create a local JSON file **outside the clean snapshot**, for example
-`/tmp/relay-112-paths.json`:
+`/tmp/relay-113-paths.json`:
 
 ```json
 {
-  "workloadTrust": "/tmp/relay-112-evidence/workload-trust.json",
-  "trustValues": "/tmp/relay-112-evidence/trust-values.json",
-  "cloudConfig": "/tmp/relay-112-evidence/cloud-config.yaml",
-  "startup": "/tmp/relay-112-evidence/startup.sh",
-  "credential": "/tmp/relay-112-evidence/credential.json",
-  "imageSigningPublicKey": "/tmp/relay-112-evidence/image-signing.pub",
+  "workloadTrust": "/tmp/relay-113-evidence/workload-trust.json",
+  "trustValues": "/tmp/relay-113-evidence/trust-values.json",
+  "cloudConfig": "/tmp/relay-113-evidence/cloud-config.yaml",
+  "startup": "/tmp/relay-113-evidence/startup.sh",
+  "credential": "/tmp/relay-113-evidence/credential.json",
+  "imageSigningPublicKey": "/tmp/relay-113-evidence/image-signing.pub",
   "nativeCompilerRoot": "/home/user/tmp/nc-7FDRlI"
 }
 ```
@@ -126,11 +71,11 @@ root accepts only letters, digits, underscores, hyphens and directory separators
 Missing slots, unknown fields, and attempts to override release pins are refused
 before dependency installation or output creation.
 
-After restoring the three original export files, run:
+Run:
 
 ```bash
-node tools/reproduce.mjs releases/v1.1.2 /tmp/relay-112-image-check \
-  --local-paths /tmp/relay-112-paths.json
+node tools/reproduce.mjs releases/v1.1.3 /tmp/relay-113-image-check \
+  --local-paths /tmp/relay-113-paths.json
 ```
 
 The original private release configuration is no longer required. The helper
@@ -155,7 +100,8 @@ release pins; it does not remove that embedded-path constraint.
 
 ### Native compiler from Ubuntu archives
 
-**Archive reconstruction is confirmed.** On December 20, 2026, the pinned packages
+**Archive reconstruction is confirmed.** The compiler pins are unchanged since relay
+1.1.2. On December 20, 2026, the pinned packages
 were downloaded with APT signature checking from the Ubuntu snapshot
 `20261109T190000Z`, extracted without installing them, and assembled with the
 Node 24.21.0 headers below. Both `compilerSha256` and `sysrootSha256` matched the
@@ -190,9 +136,9 @@ the reproducer's machine):
 
 ```bash
 mapfile -t compiler_packages < <(sed '/^#/d; /^$/d' tools/native-compiler-packages.txt)
-mkdir /tmp/relay-112-debs
+mkdir /tmp/relay-113-debs
 (
-  cd /tmp/relay-112-debs
+  cd /tmp/relay-113-debs
   apt-get download "${compiler_packages[@]}"
 )
 sudo apt-get install --no-install-recommends --allow-downgrades "${compiler_packages[@]}"
@@ -213,8 +159,8 @@ With Python 3 and `readelf` available, assemble a **new** directory:
 
 ```bash
 python3 tools/native-compiler.py prepare \
-  /path/to/node-v24.21.0-linux-x64/include/node /tmp/relay-112-compiler-candidate
-python3 tools/native-compiler.py check /tmp/relay-112-compiler-candidate
+  /path/to/node-v24.21.0-linux-x64/include/node /tmp/relay-113-compiler-candidate
+python3 tools/native-compiler.py check /tmp/relay-113-compiler-candidate
 ```
 
 The preparation tool copies the five executables, GCC/static libc inputs, loader

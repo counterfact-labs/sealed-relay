@@ -20837,7 +20837,6 @@ var ANALYSIS_SETTING_NAMES = Object.freeze([
   "CF_COST_CURVE",
   "CF_FINDING_AUDIENCE",
   "CF_NOT_ACTIVE_GROUP",
-  "CF_FINDING_HEADLINES",
   "CF_IMPORT_LAYOUTS",
   "CF_DISCOVERY_SKILLS",
   "CF_IMPORT_CALLS",
@@ -20853,10 +20852,11 @@ var ANALYSIS_SETTING_NAMES = Object.freeze([
   "CF_REPOSITORY_FILE_IDENTITY",
   "CF_DEFINITION_PARTS",
   "CF_FINDING_NAME_GROUNDING",
-  "CF_MODEL_DECLINED_MESSAGE"
+  "CF_MODEL_DECLINED_MESSAGE",
+  "CF_MERGED_FINDING_WORDING"
 ]);
 var engineSettingNames = ANALYSIS_SETTING_NAMES.filter((name2) => name2 !== "CF_ARCHIVE_LIMITS" && name2 !== "CF_RESULT_SAFETY_CHECK" && name2 !== "CF_LOCAL_COMMITTED_ONLY" && name2 !== "CF_LOCAL_BATCH_BLOBS" && name2 !== "CF_SECRET_PREFLIGHT" && name2 !== "CF_SECRET_TEST_SKIP" && name2 !== "CF_LOCAL_GITIGNORE_OUTPUT" && name2 !== "CF_LOCAL_ARCHITECTURE" && name2 !== "CF_COST_CURVE" && name2 !== "CF_FILE_SCOPE" && name2 !== "CF_SCOPE_CHOICES" && name2 !== "CF_LOCAL_IMPORT_RESOLUTION" && name2 !== "CF_PYTHON_SRC_IMPORTS" && name2 !== "CF_MULTI_ENTRY" && name2 !== "CF_RELAY_ANALYSIS" && name2 !== "CF_CHECK_FIX" && name2 !== "CF_WHAT_CHANGED" && name2 !== "CF_FINDING_DECLINE");
-var requestSettingNames = engineSettingNames.filter((name2) => name2 !== "CF_FIX_RULE_REUSE" && name2 !== "CF_CODE_SCAN_PRIORITY" && name2 !== "CF_RAISED_READ_LIMITS" && name2 !== "CF_AUTO_SPLIT" && name2 !== "CF_CROSS_FOLDER_AGENTS" && name2 !== "CF_FOLDER_PARTS" && name2 !== "CF_SKIPPED_FILES" && name2 !== "CF_PART_FILES" && name2 !== "CF_REQUEST_ESTIMATES" && name2 !== "CF_REQUEST_FRAME_BUDGET" && name2 !== "CF_IMPORT_OUTSIDE_LOADERS" && name2 !== "CF_SECRET_SCAN" && name2 !== "CF_RESPECT_GITIGNORE" && name2 !== "CF_AGENT_HIDDEN_DIRS" && name2 !== "CF_IMPORT_COVERAGE" && name2 !== "CF_IMPORT_FRAMEWORK_GRAPH" && name2 !== "CF_IMPORT_LEXICAL_FACTS" && name2 !== "CF_IMPORT_PROMPT_FIELDS" && name2 !== "CF_IMPORT_YAML_FLOW_LISTS" && name2 !== "CF_IMPORT_MANIFEST" && name2 !== "CF_IMPORT_SCOPED_SCAN" && name2 !== "CF_REFUSE_TOO_LARGE" && name2 !== "CF_IMPORT_SCOPES" && name2 !== "CF_IMPORT_AGENT_PAGES" && name2 !== "CF_IMPORT_INCLUDE_EXAMPLES" && name2 !== "CF_IMPORT_WEAK_CODE_FALLBACK" && name2 !== "CF_IMPORT_GUIDES_AS_PROMPT" && name2 !== "CF_CONFIGURATION_GUIDE_PROMPT" && name2 !== "CF_CHOOSE_AGENT" && name2 !== "CF_PROPOSAL_FILES" && name2 !== "CF_IMPORT_PROPOSAL" && name2 !== "CF_FINDING_AUDIENCE" && name2 !== "CF_MECHANICAL_CHECKS" && name2 !== "CF_COST_FINDINGS" && name2 !== "CF_NOT_ACTIVE_GROUP" && name2 !== "CF_FINDING_TOOL_RECALL" && name2 !== "CF_CODE_PROMPT_SENT" && name2 !== "CF_REPOSITORY_PROJECTS" && name2 !== "CF_MODEL_DECLINED_MESSAGE" && name2 !== "CF_HISTORY_CONTEXT" && name2 !== "CF_DEFINITION_PARTS" && name2 !== "CF_FINDING_NAME_GROUNDING" && name2 !== "CF_SOURCE_NOTES_VALID" && name2 !== "CF_REPOSITORY_FILE_IDENTITY");
+var requestSettingNames = engineSettingNames.filter((name2) => name2 !== "CF_FIX_RULE_REUSE" && name2 !== "CF_CODE_SCAN_PRIORITY" && name2 !== "CF_RAISED_READ_LIMITS" && name2 !== "CF_AUTO_SPLIT" && name2 !== "CF_CROSS_FOLDER_AGENTS" && name2 !== "CF_FOLDER_PARTS" && name2 !== "CF_SKIPPED_FILES" && name2 !== "CF_PART_FILES" && name2 !== "CF_REQUEST_ESTIMATES" && name2 !== "CF_REQUEST_FRAME_BUDGET" && name2 !== "CF_IMPORT_OUTSIDE_LOADERS" && name2 !== "CF_SECRET_SCAN" && name2 !== "CF_RESPECT_GITIGNORE" && name2 !== "CF_AGENT_HIDDEN_DIRS" && name2 !== "CF_IMPORT_COVERAGE" && name2 !== "CF_IMPORT_FRAMEWORK_GRAPH" && name2 !== "CF_IMPORT_LEXICAL_FACTS" && name2 !== "CF_IMPORT_PROMPT_FIELDS" && name2 !== "CF_IMPORT_YAML_FLOW_LISTS" && name2 !== "CF_IMPORT_MANIFEST" && name2 !== "CF_IMPORT_SCOPED_SCAN" && name2 !== "CF_REFUSE_TOO_LARGE" && name2 !== "CF_IMPORT_SCOPES" && name2 !== "CF_IMPORT_AGENT_PAGES" && name2 !== "CF_IMPORT_INCLUDE_EXAMPLES" && name2 !== "CF_IMPORT_WEAK_CODE_FALLBACK" && name2 !== "CF_IMPORT_GUIDES_AS_PROMPT" && name2 !== "CF_CONFIGURATION_GUIDE_PROMPT" && name2 !== "CF_CHOOSE_AGENT" && name2 !== "CF_PROPOSAL_FILES" && name2 !== "CF_IMPORT_PROPOSAL" && name2 !== "CF_FINDING_AUDIENCE" && name2 !== "CF_MECHANICAL_CHECKS" && name2 !== "CF_COST_FINDINGS" && name2 !== "CF_NOT_ACTIVE_GROUP" && name2 !== "CF_FINDING_TOOL_RECALL" && name2 !== "CF_CODE_PROMPT_SENT" && name2 !== "CF_REPOSITORY_PROJECTS" && name2 !== "CF_MERGED_FINDING_WORDING" && name2 !== "CF_MODEL_DECLINED_MESSAGE" && name2 !== "CF_HISTORY_CONTEXT" && name2 !== "CF_DEFINITION_PARTS" && name2 !== "CF_FINDING_NAME_GROUNDING" && name2 !== "CF_SOURCE_NOTES_VALID" && name2 !== "CF_REPOSITORY_FILE_IDENTITY");
 var identitySettingNames = ANALYSIS_SETTING_NAMES.filter((name2) => name2 !== "CF_RELAY_ANALYSIS" && name2 !== "CF_SECRET_PREFLIGHT" && name2 !== "CF_SECRET_TEST_SKIP" && name2 !== "CF_PROPOSAL_FILES" && name2 !== "CF_COST_CURVE" && name2 !== "CF_REPOSITORY_PROJECTS" && name2 !== "CF_LOCAL_BATCH_BLOBS" && name2 !== "CF_MODEL_DECLINED_MESSAGE");
 var requestAnalysisSettings = external_exports.partialRecord(external_exports.enum(requestSettingNames), external_exports.string());
 var analysisSettings = external_exports.partialRecord(external_exports.enum(engineSettingNames), external_exports.string());
@@ -21345,6 +21345,9 @@ var relayConcurrency = external_exports.number().int().min(1).max(maxRelayConcur
 var globalTrackedLimit = 4096;
 var clientTrackedQuota = external_exports.number().int().min(1).max(globalTrackedLimit);
 
+// relay/production-config.ts
+import { isIP } from "node:net";
+
 // gatekeeper/trust/policy.ts
 import { X509Certificate } from "node:crypto";
 var workloadZones = ["us-central1-a", "us-central1-b", "us-central1-c", "us-central1-f"];
@@ -21394,8 +21397,20 @@ var carrierRecipient = external_exports.object({ publicKey: external_exports.str
 
 // relay/production-config.ts
 var billingProfile = external_exports.enum(["production", "staging"]);
-function billingEndpointFor(profile = "production") {
-  return billingProfile.parse(profile) === "staging" ? "https://REDACTED_STAGING_HOSTNAME/api/cli/relay-reservations" : "https://app.counterfactlabs.com/api/cli/relay-reservations";
+var productionBillingEndpoint = "https://app.counterfactlabs.com/api/cli/relay-reservations";
+function billingEndpointFor(profile = "production", stagingEndpoint) {
+  try {
+    if (billingProfile.parse(profile) === "production") {
+      if (stagingEndpoint !== void 0) throw new Error();
+      return productionBillingEndpoint;
+    }
+    if (typeof stagingEndpoint !== "string") throw new Error();
+    const url2 = new URL(stagingEndpoint), production = new URL(productionBillingEndpoint);
+    if (url2.protocol !== "https:" || url2.username || url2.password || url2.port || url2.search || url2.hash || url2.pathname !== production.pathname || isIP(url2.hostname) || url2.hostname === "counterfactlabs.com" || url2.hostname.endsWith(".counterfactlabs.com") || !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(url2.hostname) || stagingEndpoint !== `https://${url2.hostname}${production.pathname}`) throw new Error();
+    return stagingEndpoint;
+  } catch {
+    throw new Error("Invalid release billing destination");
+  }
 }
 var federationName = external_exports.string().min(1).refine((value) => !/[^a-z0-9-]/.test(value));
 var federationIdentity = external_exports.object({

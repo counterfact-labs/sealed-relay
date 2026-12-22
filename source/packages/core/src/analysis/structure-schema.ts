@@ -1,5 +1,7 @@
 import { description } from "../llm/description-ref";
 import { z } from "zod";
+import { wordingWireFields } from "../requests/wording-schema";
+import { mergedFindingWordingEnabled, type JobSettings } from "../settings";
 
 
 export const MAX_STRUCTURES = 3;
@@ -17,6 +19,7 @@ export const wireStructureSchema = z.object({
   kind: z.string().describe(description("analysis-structure-schema-2")),
   severity: z.string().describe(description("analysis-structure-schema-3")),
   title: z.string(),
+  ...wordingWireFields,
   cause: z.string(),
   evidence: z.array(z.object({ path: z.string(), line: z.number(), excerpt: z.string() })),
   children: z.array(z.object({ ref: z.string().describe(description("analysis-structure-schema-4")), how: z.string() })),
@@ -74,7 +77,12 @@ export const wireStructureSchema = z.object({
   ),
 });
 export const structuresSchema = z.object({ structures: z.array(wireStructureSchema) });
-export type RawStructure = z.infer<typeof wireStructureSchema>;
+export function structuresSchemaFor(settings: JobSettings) {
+  return !mergedFindingWordingEnabled(settings)
+    ? z.object({ structures: z.array(wireStructureSchema.omit({ headline: true, ifLeft: true })) }) : structuresSchema;
+}
+type WireStructure = z.infer<typeof wireStructureSchema>;
+export type RawStructure = Omit<WireStructure, "headline" | "ifLeft"> & Partial<Pick<WireStructure, "headline" | "ifLeft">>;
 export const recheckVerdictSchema = z.object({
   verdict: z.string().describe(description("structure-recheck-verdict")),
   reason: z.string(),

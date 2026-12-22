@@ -11,7 +11,7 @@ import { createStageInputs } from "./stage-inputs";
 import { createRequestInputs } from "./request-inputs";
 import { createTemplateVersion } from "./template-version";
 import { z } from "zod";
-import type { headlineRequest } from "./headline-request";
+import type { headlineRequest } from "./legacy-headline-descriptor";
 import type { HeadlinePlan } from "../analysis/headlines/types";
 
 // Each request owner receives the same trusted instruction snapshot.
@@ -21,7 +21,7 @@ export function createRequestTools(text: InstructionText) {
   return {
     ...registry,
     headlinePlan(request: ReturnType<typeof headlineRequest>): HeadlinePlan {
-      const call = registry.analysisRequest(request);
+      const call = registry.buildAnalysisCall({ ...request, inputs: { data: request.inputs, settings: {} } });
       const fallbackQuestion = inputs.headlineFallbackQuestion();
       return { inputBytes: registry.callInputBytes(call), fallbackQuestion,
         identity: { system: call.system, data: call.prompt, schema: z.toJSONSchema(call.schema), fallbackQuestion } };

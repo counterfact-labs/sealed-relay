@@ -162,5 +162,5 @@ export function skippedTestSecretWarning(path: string, kinds: readonly string[])
     return `${vowelSound ? "an" : "a"} ${kind}`;
   });
   const list = phrases.length < 3 ? phrases.join(" and ") : `${phrases.slice(0, -1).join(", ")}, and ${phrases.at(-1)}`;
-  return `Skipped test file ${JSON.stringify(path)}: it contains what looks like ${list}. Its contents were not sent or charged.`;
+  return `Skipped test file ${JSON.stringify(path)}: it contains what looks like ${list}. Its contents were not sent.`;
 }

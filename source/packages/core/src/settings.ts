@@ -3,6 +3,11 @@ import { filterAnalysisSettings } from "./contracts/relay-analysis";
 export type CoreSettings = Readonly<Record<string, string | undefined>>;
 export type JobSettings = CoreSettings;
 
+/** Zero restores the archived title-only finding requests and validation. */
+export function mergedFindingWordingEnabled(settings: CoreSettings): boolean {
+  return settings.CF_MERGED_FINDING_WORDING !== "0";
+}
+
 export function historyContextEnabled(settings: JobSettings): boolean {
   return settings.CF_HISTORY_CONTEXT !== "0";
 }
@@ -18,10 +23,6 @@ export function fileScopeEnabled(settings: CoreSettings): boolean {
 
 export function multiEntryEnabled(settings: CoreSettings): boolean {
   return fileScopeEnabled(settings) && settings.CF_SCOPE_CHOICES !== "0" && settings.CF_MULTI_ENTRY !== "0";
-}
-
-export function findingHeadlinesEnabled(settings: CoreSettings): boolean {
-  return settings.CF_FINDING_HEADLINES === "1";
 }
 
 /** Saved runs retain the old note requests and single attempt unless explicitly enabled. */
@@ -104,7 +105,9 @@ export function nameGroundingEnabled(settings: CoreSettings): boolean {
 
 // Filtering is shared; only the product decides when to read its environment.
 export function snapshotSettings(env: CoreSettings): CoreSettings {
-  return filterAnalysisSettings(env, "saved");
+  const { CF_FINDING_HEADLINES: _legacyHeadlines, ...current } = env;
+  void _legacyHeadlines;
+  return filterAnalysisSettings(current, "saved");
 }
 
 /** Default-on locally; callers use the validated startup snapshot. */

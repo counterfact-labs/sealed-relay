@@ -114,6 +114,11 @@ export const proposedFixSchema = z.object({
 function laxEnum<T extends string>(vocabulary: z.ZodEnum<Record<string, T>>) {
   return z.string().describe(description("analysis-wire-schemas-3", { v0: Object.values(vocabulary.enum).join(", ") }));
 }
+
+// Describing the nullable value keeps its provider schema compact.
+function nullableLaxEnum<T extends string>(vocabulary: z.ZodEnum<Record<string, T>>) {
+  return z.string().nullable().describe(description("analysis-wire-schemas-3", { v0: Object.values(vocabulary.enum).join(", ") })).catch(null);
+}
 /**
  * A delta as the wire may deliver it: the ids and the shape are enforced, the
  * three change verbs and the five edge kinds are not (see
@@ -160,6 +165,11 @@ export const inspectFixSchema = proposedFixSchema.omit({ motivation: true, outco
     .default([])
     .catch(() => []),
   delta: laxFixDeltaSchema.nullable().catch(null),
+});
+// New wording needs grammar headroom; old requests retain their exact schema bytes.
+export const compactInspectFixSchema = inspectFixSchema.extend({
+  confidence: nullableLaxEnum(fixConfidenceSchema),
+  status: nullableLaxEnum(fixStatusSchema),
 });
 /** An extra site a finding quotes — needed for cross-file contradictions, where
  * the finding must point at more than one place. This is the *validation*
@@ -227,6 +237,8 @@ export const rawFindingSchema = z.object({
   ]),
   severity: z.enum(["low", "medium", "high", "critical"]),
   title: z.string().min(1).describe(description("analysis-wire-schemas-6")),
+  headline: z.string().optional().catch(undefined),
+  ifLeft: z.string().optional().catch(undefined),
   cause: z.string().min(1),
   summary: z.string().describe(description("analysis-wire-schemas-7")).catch(""),
   site: z

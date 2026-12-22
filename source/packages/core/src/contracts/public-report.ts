@@ -1,4 +1,4 @@
-import { findingWording } from "../findings/presentation";
+import { findingPresentation } from "../findings/presentation";
 import type { CleanFinding } from "../analysis/schemas";
 import type { SkippedFile } from "../analysis/code-agents/skipped-files";
 import type { FixDelta } from "../data/schema";
@@ -20,7 +20,7 @@ export function projectPublicFinding(finding: CleanFinding & Wording, repository
   options: { wording?: boolean } = {}): CleanFinding & Wording {
   const { kind, severity, title, cause, summary, category, question, excerpt } = finding;
   return { kind, severity, title, cause, summary, category, question, excerpt,
-    ...(options.wording ? findingWording(finding) ?? {} : {}),
+    ...(options.wording ? projectWording(finding) : {}),
     ...(finding.activity === undefined ? {} : { activity: findingActivitySchema.parse(finding.activity) }),
     siteRepo: repository(finding.siteRepo), site: finding.site && { path: finding.site.path, line: finding.site.line },
     otherSites: finding.otherSites.map(({ repo, path, line, excerpt }) => ({ repo: repository(repo)!, path, line, excerpt })),
@@ -37,8 +37,8 @@ export function projectPublicFinding(finding: CleanFinding & Wording, repository
 }
 
 function projectWording(value: Wording): Wording {
-  return { ...(value.headline === undefined ? {} : { headline: value.headline }),
-    ...(value.ifLeft === undefined ? {} : { ifLeft: value.ifLeft }) };
+  const { displayTitle, ifLeft } = findingPresentation({ title: "", ...value });
+  return ifLeft === null ? {} : { headline: displayTitle, ifLeft };
 }
 
 function projectStructure(proposal: PublicStructure): PublicStructure {

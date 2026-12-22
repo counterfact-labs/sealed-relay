@@ -8,8 +8,8 @@ import type { LoadModeEntry, OpenStructureContext } from "../data/structure-type
 import type { FindingForStructure } from "../analysis/structure-findings";
 import type { CodeFindingSource } from "../analysis/finding-quality/code-input";
 import type { InstructionText } from "./instruction-text";
-import { QUESTION_CATEGORIES } from "../analysis/question-categories";
 import { notActiveEnabled } from "../analysis/finding-activity-switch";
+import { findingWordingConditions } from "./finding-wording";
 
 export function createRequestInputs(text: InstructionText) {
   const { categoryBlock, categoryRules, impactBlock } = createCategoryText(text);
@@ -18,8 +18,8 @@ export function createRequestInputs(text: InstructionText) {
 
   // Only the request owner turns data and rule identifiers into instruction wording.
   function enrichRequestInputs(template: string, inputs: TemplateInputs, settings: JobSettings): TemplateInputs {
+    inputs = { ...inputs, ...findingWordingConditions(template, settings) };
     if (template === "parts-cross-check") return { ...inputs, notActiveGroup: notActiveEnabled(settings) };
-    if (template === "finding-headlines") return { data: JSON.stringify(inputs.evidence), choiceCategories: QUESTION_CATEGORIES.join(", ") };
     if (template === "judge-code-prompt") return codeCheckText(inputs, text);
     if (template.startsWith("derive-findings")) {
       return { ...inputs, notActiveGroup: notActiveEnabled(settings), promptAgreement: promptAgreementEnabled(settings), pass: inputs.pass ?? null, codeSources: codeSourceLabels((inputs.codeSources ?? []) as unknown as CodeFindingSource[]), categories: categoryBlock(settings), categoryRules: categoryRules(settings, "derive"), impacts: impactBlock() };

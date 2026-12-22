@@ -1,6 +1,7 @@
 import type { FindingWording } from "../analysis/headlines/types";
 
 type WordingInput = { headline?: string | null; ifLeft?: string | null };
+type PresentationInput = { title: string; severity?: string | null } & WordingInput;
 
 // Decimal punctuation is a quantity, not a sentence boundary.
 export function findingWording(input: WordingInput): FindingWording | null {
@@ -12,7 +13,19 @@ export function findingWording(input: WordingInput): FindingWording | null {
   return { headline, ifLeft };
 }
 
-export function findingPresentation(input: { title: string } & WordingInput): { displayTitle: string; ifLeft: string | null } {
+export function findingPresentation(input: PresentationInput) {
   const pair = findingWording(input);
-  return pair ? { displayTitle: pair.headline, ifLeft: pair.ifLeft } : { displayTitle: input.title, ifLeft: null };
+  const priorityLabel = input.severity === "critical" || input.severity === "high" ? "High"
+    : input.severity === "medium" ? "Medium" : input.severity === "low" ? "Low" : "Priority unavailable";
+  return { displayTitle: pair?.headline ?? input.title, ifLeft: pair?.ifLeft ?? null,
+    ifLeftLine: pair ? `If left: ${pair.ifLeft}` : null, priorityLabel };
+}
+
+/** Structured surfaces keep the original title and the same complete pair selected for text. */
+export function findingDisplayFields<T extends PresentationInput>(input: T): Omit<T, "headline" | "ifLeft"> & { headline?: string; ifLeft?: string } {
+  const fields = { ...input };
+  delete fields.headline;
+  delete fields.ifLeft;
+  const { displayTitle, ifLeft } = findingPresentation(input);
+  return { ...fields, ...(ifLeft === null ? {} : { headline: displayTitle, ifLeft }) };
 }

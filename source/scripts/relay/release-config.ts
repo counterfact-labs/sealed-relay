@@ -8,7 +8,7 @@ import { command } from "./command";
 import { reference } from "./reviewed-file";
 import { releaseDestination } from "./release-settings";
 import { clientTrackedQuota } from "../../contract/relay-tracked-quota";
-import { billingProfile } from "../../relay/production-config";
+import { billingEndpointFor, billingProfile } from "../../relay/production-config";
 
 export const nativeCompiler = z.object({
   kind: z.literal("gcc-static-amd64-v1"),
@@ -57,14 +57,20 @@ export const releaseConfigFields = z.object({
   maxConcurrency: relayConcurrency.optional(),
   disabledProbeBridge: z.literal(true).optional(),
   billingProfile: billingProfile.optional(),
+  stagingBillingEndpoint: z.string().refine(value => {
+    try { billingEndpointFor("staging", value); return true; } catch { return false; }
+  }, "Invalid release billing destination").optional(),
   registry,
 }).strict();
-export const releaseConfig = releaseConfigFields;
+export const validBillingDestination = (config: { billingProfile?: unknown; stagingBillingEndpoint?: unknown }) => {
+  try { billingEndpointFor(config.billingProfile, config.stagingBillingEndpoint); return true; } catch { return false; }
+};
+export const releaseConfig = releaseConfigFields.refine(validBillingDestination, "Invalid release billing destination");
 export const releaseConfigFor = (destination: ReleaseDestination = "production") =>
-  releaseConfigFields.extend({ registry: releaseSchemas(destination).registry });
+  releaseConfigFields.extend({ registry: releaseSchemas(destination).registry }).refine(validBillingDestination, "Invalid release billing destination");
 export type ReleaseConfig = z.infer<typeof releaseConfig>;
 
-export type ImageReleaseInputs = Pick<ReleaseConfig, "relayVersion" | "imageComposition" | "engineMountOnly" | "maxTrackedPerClient" | "maxConcurrency" | "disabledProbeBridge" | "billingProfile"> & { engine?: unknown };
+export type ImageReleaseInputs = Pick<ReleaseConfig, "relayVersion" | "imageComposition" | "engineMountOnly" | "maxTrackedPerClient" | "maxConcurrency" | "disabledProbeBridge" | "billingProfile" | "stagingBillingEndpoint"> & { engine?: unknown };
 
 export const buildTakesEngine = (config: Pick<ImageReleaseInputs, "engine">): boolean => config.engine !== undefined;
 
@@ -109,6 +115,7 @@ export function reviewedMaxConcurrency(config?: ImageReleaseInputs,
 export function reviewedRuntimeDefines(config?: ImageReleaseInputs,
   settings: BuildCompositionSettings = readTestBuildCompositionSettings({})): Record<string, string> {
   const profile = billingProfile.parse(config?.billingProfile ?? "production");
+  const endpoint = billingEndpointFor(profile, config?.stagingBillingEndpoint);
   const maxTrackedPerClient = reviewedMaxTrackedPerClient(config, settings);
   const maxConcurrency = reviewedMaxConcurrency(config, settings);
   if ((config?.disabledProbeBridge === true) !== (settings.disabledProbeBridgeEnabled === true) ||
@@ -116,7 +123,8 @@ export function reviewedRuntimeDefines(config?: ImageReleaseInputs,
     throw new Error("Production release differs from build inputs");
   // Only the reviewed capture composition can carry this capability; launch settings cannot add it.
   return { __RELAY_CAPTURE_DISPATCH_ENABLED__: String(reviewedRuntimeEntry(config) === "relay/capture-server.ts" && settings.captureDispatchEnabled),
-    ...(profile === "staging" ? { __RELAY_BILLING_PROFILE__: JSON.stringify(profile) } : {}),
+    ...(profile === "staging" ? { __RELAY_BILLING_PROFILE__: JSON.stringify(profile),
+      __RELAY_STAGING_BILLING_ENDPOINT__: JSON.stringify(endpoint) } : {}),
     ...(settings.disabledProbeBridgeEnabled ? { __RELAY_DISABLED_PROBE_BRIDGE_ENABLED__: "true" } : {}),
     ...(maxTrackedPerClient === undefined ? {} : { __RELAY_MAX_TRACKED_PER_CLIENT__: String(maxTrackedPerClient) }),
     ...(maxConcurrency === undefined ? {} : { __RELAY_GLOBAL_MAX_CONCURRENCY__: String(maxConcurrency) }) };

@@ -39,11 +39,11 @@ export function repeatAnalysisMessage(retryAt: number, url?: string, charged = f
 }
 
 type RelayCharge = "charged" | "free_used" | "not_charged" | "unknown";
-const retryChargeWarning = "Running the analysis again may charge you.";
+const retryChargeWarning = "Running the analysis again may use another run.";
 const safeRetryMessage = "It is safe to run the analysis again.";
 const relayChargeMessages = {
-  charged: "This analysis was charged.", free_used: "This run used a free analysis.", not_charged: "Nothing was charged.",
-  unknown: "Counterfact couldn't confirm whether anything was charged.",
+  charged: "This analysis used 1 run.", free_used: "This analysis used 1 run.", not_charged: "This analysis didn't use a run.",
+  unknown: "Counterfact couldn't confirm whether this analysis used a run.",
 } as const;
 
 /** Settlement owns retry certainty; a zero-price charge still consumed a free analysis. */
@@ -64,8 +64,8 @@ export const REPORT_HOME_IN_REPOSITORY_MESSAGE = "Counterfact can't store report
 export const REPORT_OUTPUT_IN_REPOSITORY_MESSAGE = "Counterfact can't save reports inside the analyzed repository. Use --output with a directory outside the repository.";
 export const relayFailureMessages: Readonly<Partial<Record<FailureReason, string>>> = {
   model_declined: "The model declined to analyze this agent's content, so the analysis stopped. Trying again will give the same result.",
-  relay_frame_too_large: "Part of this agent was too large to send in one request, so the analysis stopped. Nothing was charged. Try again, or choose a smaller folder.",
-  model_answer_invalid: "The model's answer couldn't be read, so the analysis stopped. Nothing was charged. Try again.",
+  relay_frame_too_large: "Part of this agent was too large to send in one request, so the analysis stopped. This analysis didn't use a run. Try again, or choose a smaller folder.",
+  model_answer_invalid: "The model's answer couldn't be read, so the analysis stopped. This analysis didn't use a run. Try again.",
   relay_protocol_invalid: "Counterfact's server sent an answer this version can't read. Update Counterfact, then try again.",
 };
 
@@ -98,8 +98,8 @@ export const FOLDER_BUSY_MESSAGE = "Another analysis is running on this folder. 
 export const CHECK_CONFLICT_MESSAGE = "Saved results from an earlier run don't match this analysis. Start a new analysis.";
 export const UNSAVED_RESULTS_MESSAGE = "The analysis ended before its results were saved. Start a new analysis.";
 export const RETAINED_RESULTS_MESSAGE = "Your results are kept on this computer.";
-export const PENDING_RESULTS_MESSAGE = `${RETAINED_RESULTS_MESSAGE} Run the same command on the same folder again to save them at no extra charge.`;
-const lateResendResultsMessage = "Your results are kept on this computer. Your next analysis in this folder sends them to Counterfact first. If Counterfact saves them, they cost the normal price; a free analysis stays free.";
+export const PENDING_RESULTS_MESSAGE = `${RETAINED_RESULTS_MESSAGE} Run the same command on the same folder again to save them.`;
+const lateResendResultsMessage = "Your results are kept on this computer. Your next analysis in this folder tries to save them first, using 1 run if accepted.";
 
 export function keptResultsMessage(kind: "pending" | "retained", lateResend = false, settlement?: string): string {
   if (lateResend && settlement === "charged") return PENDING_RESULTS_MESSAGE;
@@ -121,10 +121,10 @@ const updateCli = plugin ? updatePlugin : "Update Counterfact: run npm install -
 const localReadFailure = "Counterfact couldn't read the selected file or folder. Check that it exists and is readable, then try again.";
 
 export const localRefusals = {
-  secret_scan_refused: "The secret scan found credentials. Analysis will stop before sending anything; nothing is charged. Run analyze --preview to see the file paths and secret kinds.",
+  secret_scan_refused: "The secret scan found credentials. Analysis will stop before sending anything. This analysis didn't use a run. Run analyze --preview to see the file paths and secret kinds.",
   preview_unreadable: "The saved file preview can't be read. Run the file preview again.",
   preview_outdated: "Run the file preview again before this analysis. The saved results add an input missing from the earlier preview.",
-  max_dollars_exceeded: "This analysis costs more than the limit you set, so it didn't start. Nothing was charged.",
+  max_dollars_exceeded: "This analysis costs more than the limit you set, so it didn't start. This analysis didn't use a run.",
   outside_project: INVALID_SELECTION_MESSAGE,
   launch_folder_unavailable: "Counterfact couldn't read the launch folder. Check that it exists and is readable, then try again.",
   folder_unavailable: localReadFailure,
@@ -133,15 +133,10 @@ export const localRefusals = {
   repeat_too_soon: "This folder was analyzed a few minutes ago. Wait 10 minutes after it finished, then try again.",
 } as const;
 
-function betaDailyLimitMessage(dailyLimit?: unknown): string {
-  const limit = typeof dailyLimit === "number" && Number.isSafeInteger(dailyLimit) && dailyLimit >= 0 ? dailyLimit : 5;
-  return `You've run ${limit} analyses today, the beta limit. Your limit resets at midnight Pacific.`;
-}
-
 /** Both console clients use the same public messages for server refusals. */
 export const cliRefusals = {
   folder_too_large: FOLDER_TOO_LARGE_MESSAGE,
-  low_balance: "Your balance doesn't cover this analysis. Add credit at https://app.counterfactlabs.com/account?status=low_balance#balance",
+  low_balance: START_FAILURE_MESSAGE,
   local_checks_paused: "Analyses are paused right now. Try again later.",
   cli_update_required: updateCli,
   cli_version_too_old: updateCli,
@@ -151,12 +146,13 @@ export const cliRefusals = {
   invalid_body: INVALID_CONSOLE_REQUEST_MESSAGE,
   ci_remote_required: "Counterfact checks in CI need a Git remote named origin. Run the check in a clone of the repository.",
   body_too_large: "This request is too large. The limit is 2 MB.",
-  free_cap_reached: "Free analyses are paused for today. Try again tomorrow, or top up to run a paid analysis.",
+  free_cap_reached: "Counterfact can't start new analyses today. Try again tomorrow; this didn't use a run.",
   runs_exhausted: "This account has used all its Counterfact runs for this period.",
   daily_run_limit: "This account has used today's Counterfact run.",
-  beta_daily_limit: betaDailyLimitMessage(),
-  beta_capacity_used: "Today's beta capacity is used up; analyses resume at midnight Pacific.",
-  org_spend_limit: "The workspace spending limit was reached. Ask Counterfact to raise it.",
+  beta_daily_limit: "This account has used today's Counterfact run.",
+  beta_capacity_used: "Counterfact can't start new analyses today. Try again tomorrow; this didn't use a run.",
+  run_capacity_used: "Counterfact can't start new analyses today. Try again tomorrow; this didn't use a run.",
+  org_spend_limit: "The account spending limit was reached. Ask Counterfact to raise it.",
   not_reserved: "Start a new analysis.",
   reservation_expired: "Start a new analysis.",
   stale_quote: START_FAILURE_MESSAGE,
@@ -173,7 +169,7 @@ const serviceFailures: ReadonlySet<string> = new Set([
 
 /** The public command boundary separates retryable service failures from caller mistakes. */
 export function commandExitCode(failure: { code?: string; reason?: string; status?: number }): number {
-  if (outOfRunsCodes.has(failure.code ?? "") || outOfRunsCodes.has(failure.reason ?? "")) return 4;
+  if (isOutOfRuns(failure.code) || isOutOfRuns(failure.reason)) return 4;
   if (failure.code === "too_many_attempts") return 1;
   if (failure.status === 429 || failure.status !== undefined && failure.status >= 500
     || serviceFailures.has(failure.code ?? "") || serviceFailures.has(failure.reason ?? "")) return 3;
@@ -182,12 +178,14 @@ export function commandExitCode(failure: { code?: string; reason?: string; statu
 
 const outOfRunsCodes: ReadonlySet<string> = new Set(["runs_exhausted", "daily_run_limit", "beta_daily_limit"]);
 
+export function isOutOfRuns(code?: string): boolean { return outOfRunsCodes.has(code ?? ""); }
+
 type RunRefusal = { code?: string; message?: string; serverMessage?: unknown; resetsAt?: unknown; planUrl?: unknown };
 
 /** Transport keeps raw fields; public projections share the reset, plan and fallback decisions here. */
 export function outOfRunsDetails(failure: RunRefusal, source: "server" | "command" = "command"):
   { message: string; resetsAt: string | null; planUrl: string | null } | undefined {
-  if (!outOfRunsCodes.has(failure.code ?? "")) return undefined;
+  if (!isOutOfRuns(failure.code)) return undefined;
   const timestamp = typeof failure.resetsAt === "string" ? Date.parse(failure.resetsAt) : NaN;
   const resetsAt = Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : null;
   let planUrl: string | null = null;
@@ -197,25 +195,34 @@ export function outOfRunsDetails(failure: RunRefusal, source: "server" | "comman
   const supplied = source === "server" && failure.code !== "beta_daily_limit" ? failure.serverMessage : failure.message;
   const fallback = cliRefusals[failure.code as "runs_exhausted" | "daily_run_limit" | "beta_daily_limit"];
   const resetText = resetsAt && failure.code !== "beta_daily_limit"
-    ? ` Runs are available again at ${new Date(resetsAt).toLocaleString("en-US", { timeZone: "America/Los_Angeles", dateStyle: "medium", timeStyle: "short" })} Pacific.` : "";
+    ? ` Runs are available again on ${new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", month: "long", day: "numeric" }).format(new Date(resetsAt))} at ${new Intl.DateTimeFormat("en-US", { timeZone: "America/Los_Angeles", hour: "numeric", minute: "2-digit" }).format(new Date(resetsAt))} Pacific.` : "";
   return { message: typeof supplied === "string" && supplied.trim() ? supplied : fallback + resetText, resetsAt, planUrl };
 }
 
 /** Both installed and direct relay commands put the validated plan link on its own line. */
 export function outOfRunsMessage(failure: RunRefusal & { message: string }): string {
   const details = outOfRunsDetails(failure);
-  return details ? details.message + (details.planUrl ? `\nPlan: ${details.planUrl}` : "") : failure.message;
+  return details ? details.message + (details.planUrl ? `\nPlan page: ${details.planUrl}` : "") : failure.message;
 }
 
-/** Only a numeric limit may affect public refusal text; server diagnostics stay private. */
-export function cliRefusalMessage(code: keyof typeof cliRefusals, details?: { dailyLimit?: unknown }): string {
-  return code === "beta_daily_limit" ? betaDailyLimitMessage(details?.dailyLimit) : cliRefusals[code];
+/** Only run refusals carry public server wording; other diagnostics stay private. */
+export function cliRefusalMessage(code: keyof typeof cliRefusals, details?: { dailyLimit?: unknown; error?: unknown; resetsAt?: unknown; planUrl?: unknown }): string {
+  return outOfRunsDetails({ code, serverMessage: details?.error, resetsAt: details?.resetsAt, planUrl: details?.planUrl }, "server")?.message ?? cliRefusals[code];
 }
 
 export class CliRefusalError extends Error {
   constructor(readonly code: keyof typeof cliRefusals | keyof typeof localRefusals, details?: { retryAt?: number; url?: string; charged?: boolean; dailyLimit?: unknown; secretFiles?: readonly SecretFileFindings[] }) {
     super(code === "repeat_too_soon" && details?.retryAt !== undefined ? repeatAnalysisMessage(details.retryAt, details.url, details.charged) : Object.hasOwn(localRefusals, code) ? localRefusals[code as keyof typeof localRefusals] : cliRefusalMessage(code as keyof typeof cliRefusals, details));
     if (code === "secret_scan_refused" && details?.secretFiles?.length) this.message += `\n${secretFindingDetails(details.secretFiles)}`;
+  }
+}
+
+/** Keep the refusal owner's known outcome when a public boundary handles the error. */
+export class FormattedAnalysisError extends Error {
+  readonly reason: FailureReason;
+  constructor(failure: { message: string; reason: FailureReason }) {
+    super(failure.message);
+    this.reason = failure.reason;
   }
 }
 

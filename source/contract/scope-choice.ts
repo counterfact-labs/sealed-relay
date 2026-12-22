@@ -58,7 +58,7 @@ export function selectionCoverageDescription(entry: string, count: number): stri
   return `This analysis covers ${entry} and ${count} selected ${countForm(count, "import")}. Other imports were left out.`;
 }
 export const SCOPE_RETRY_TEMPLATE = "Run again: {command}";
-export const FILE_SCOPE_PUBLIC_USAGE = "Usage: counterfact-labs analyze [path] [--proposal <json-file>] [--scope <json-file>]\n       counterfact-labs finding <id>\n       counterfact-labs balance | login | logout | mcp\n";
+export const FILE_SCOPE_PUBLIC_USAGE = "Usage: counterfact-labs analyze [path] [--proposal <json-file>] [--scope <json-file>]\n       counterfact-labs finding <id>\n       counterfact-labs login | logout | mcp\n";
 export const FILE_SCOPE_SOURCE_USAGE = "Usage: npx tsx cli/check.ts <path> [--output <directory>] [--scope <json-file>]\n";
 
 export function scopeChoiceWording(choice: ProvenScopeChoice, fits: boolean | "unknown") {

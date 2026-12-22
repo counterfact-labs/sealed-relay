@@ -5,7 +5,7 @@ export type { TemplateInputs, TemplateValue } from "../llm/render";
 
 import type { CheckInput } from "../analysis/check/types";
 import type { InstructionData } from "../requests/instruction-text";
-import { definitionPartsEnabled, nameGroundingEnabled, toolBehaviorEnabled, fixRuleReuseEnabled, sourceNotesValidEnabled, type CoreSettings } from "../settings";
+import { mergedFindingWordingEnabled, definitionPartsEnabled, nameGroundingEnabled, toolBehaviorEnabled, fixRuleReuseEnabled, sourceNotesValidEnabled, type CoreSettings } from "../settings";
 import { notActiveEnabled } from "../analysis/finding-activity-switch";
 import { findingsFormat, findingsFormatVariants } from "../analysis/fix-outcome-format";
 import { sourceNotesWireSchema, sourceNotesLegacyWireSchema } from "../requests/answer-schemas";
@@ -23,6 +23,8 @@ export type InstructionLoader = () => Promise<InstructionData>;
 export function analysisExecutionRequest(request: RuntimeRequest, settings: CoreSettings = {}, maxInputBytes?: number): ExecutionRequest {
   // Check formats stay compatible; carry the saved wording choice as plain stage data.
   const data = { ...request.inputs };
+  delete data.mergedFindingWordingEnabled;
+  if (!mergedFindingWordingEnabled(settings)) data.mergedFindingWordingEnabled = false;
   const answerFormat = Object.hasOwn(policy, request.template) ? selectAnswerFormat(request.template, request.answerFormat, settings) : request.answerFormat;
   if (notActiveEnabled(settings) && isFindingVerdictFormat(request.answerFormat)) data.findingActivityEnabled = true;
   // New wording choices use stage data so the deployed settings vocabulary stays valid.
@@ -50,12 +52,11 @@ const policy: RequestPolicy = Object.freeze({
   "parts-cross-check": rule("required", ...findings),
   "benchmark-judge": rule("required", "judge"), "judge-code-prompt": rule("optional", "codeJudge"),
   "benchmark-fix-rule-reuse": rule("required", "fixRuleReuseJudge"),
-  "derive-structure": rule("optional", "structures"), "structure-recheck": rule("optional", "recheck"),
-  "derive-shape": rule("optional", "shape"), "scope-items": rule("optional", "structureScope"),
+  "derive-structure": rule("optional", "structures", "structures-no-wording"), "structure-recheck": rule("optional", "recheck"),
+  "derive-shape": rule("optional", "shape", "shape-no-wording"), "scope-items": rule("optional", "structureScope"),
   "scope-findings": rule("optional", "scope"), "check-findings": rule("optional", "check", "checkFixReuse"),
   "check-findings-precision-v1": rule("optional", "check", "checkFixReuse"),
   "second-opinion": rule("optional", "opinion"), "explain-sources": rule("optional", "sourceNotes", "sourceNotesValid"),
-  "finding-headlines": Object.freeze({ ...rule("optional", "findingHeadlines"), answerValidation: "stage" as const }),
   "check-fix": rule("optional", "checkFix"),
 });
 export function requestPolicy(): RequestPolicy { return policy; }
@@ -89,7 +90,8 @@ export function allowsLocalAnswerRetry(request: Pick<RuntimeRequest, "template" 
 
 export function selectAnswerFormat(template: string, format: string, settings: CoreSettings): string {
   const selected = format === "findings" ? findingsFormat(settings).name : format === "check" ? findingCheckFormat(settings)
-    : format === "sourceNotes" ? sourceNotesFormat(settings).name : format;
+    : format === "sourceNotes" ? sourceNotesFormat(settings).name
+    : (format === "structures" || format === "shape") && !mergedFindingWordingEnabled(settings) ? `${format}-no-wording` : format;
   if (!Object.hasOwn(policy, template) || !policy[template].answerFormats.includes(selected)) throw new Error("Unsupported template answer format");
   return selected;
 }

@@ -9,7 +9,7 @@ import { createProductionAnalysis } from "./production-analysis";
 import type { EngineReadyNative } from "./engine-native-readiness";
 
 // Reviewed production-release.ts supplies public pins, never environment settings.
-export const productionConfig = Object.freeze({ ...withProductionStartupConfig(productionRelease) });
+export const productionConfig = Object.freeze(withProductionStartupConfig(productionRelease));
 export type ProductionDependencies = StartupDependencies & {
   createRuntime?(input: ProductionRuntimeInput): Promise<Runtime>;
   loadEngine?: typeof loadProductionEngine;

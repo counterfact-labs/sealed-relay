@@ -6,7 +6,7 @@ const hostImage = (version: string) => ({
 // Hardware and host versions are chosen only here; archived SEV rollback keeps its original deployment.
 const target = Object.freeze({ hwmodel: "GCP_INTEL_TDX", computeType: "TDX", machine: "c3-standard-4",
   ...hostImage("261200") } as const);
-// Remove previous-target before January 11, 2027, after replacing the running TDX/260800 relay.
+// Keep the archived TDX host readable; it cannot authorize new deployment or admission.
 const previousTarget = Object.freeze({ ...target, ...hostImage("260800") });
 const rollback = Object.freeze({ hwmodel: "GCP_AMD_SEV", computeType: "SEV", machine: "n2d-standard-2",
   ...hostImage("260800") } as const);
@@ -28,13 +28,17 @@ export function isApprovedHardware(model: string, approved: readonly string[]): 
 // Publication callers must authenticate the reviewed release; builds always use the current target.
 export function requireSealedRootHardware(config: { hardwareProfile?: HardwareProfile; confidentialImage: string },
   policy?: { hardwareModels: readonly string[]; softwareVersions: readonly string[] }, scope: "build" | "publication" = "build") {
-  // Old approved configs retain profile "target" and their original image and hashes.
-  const hardware = config.hardwareProfile === "target" && config.confidentialImage === target.confidentialImage ? target :
-    scope === "publication" && (config.hardwareProfile === "target" || config.hardwareProfile === "previous-target") &&
-    config.confidentialImage === previousTarget.confidentialImage ? previousTarget : undefined;
+  // Archived configurations remain readable; only the current target can authorize new work.
+  void scope;
+  const hardware = config.hardwareProfile === "target" && config.confidentialImage === target.confidentialImage ? target : undefined;
   if (!hardware || policy && (!isApprovedHardware(hardware.hwmodel, policy.hardwareModels) ||
     policy.softwareVersions.length !== hardware.softwareVersions.length ||
     policy.softwareVersions.some((version, index) => version !== hardware.softwareVersions[index])))
     throw new Error("Sealed root requires reviewed target hardware and host image with matching software version");
   return hardware;
+}
+
+/** Historical profile parsing is separate from permission to deploy or grant admission. */
+export function requireCurrentDeploymentHardware(config: { hardwareProfile?: HardwareProfile; confidentialImage: string }) {
+  return requireSealedRootHardware(config);
 }

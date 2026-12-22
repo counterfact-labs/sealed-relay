@@ -8,13 +8,8 @@ import { relayAnswer, relayRequest, relayUsage, type CallAuthorization, type Pro
 import type { HandleOptions } from "./handle";
 import type { UsageReport } from "./reservations";
 import { ProviderCallError } from "../adapters/anthropic";
-import { cleanHeadlineAnswer } from "@counterfact-labs/analysis-core/analysis/headlines/answer";
-import type { HeadlineEvidence } from "@counterfact-labs/analysis-core/analysis/headlines/types";
-import { createInstructionText } from "@counterfact-labs/analysis-core/requests/instruction-text";
-import { createRequestTools } from "@counterfact-labs/analysis-core/requests/tools";
 import { buildAnalysisCall } from "@counterfact-labs/analysis-core/requests/registry";
 import type { RequestRegistry } from "@counterfact-labs/analysis-core/llm/build-request";
-import { modelAnswerSchema } from "./model-answer";
 
 /** The loader renders descriptions through the registry; the engine cannot supply provider text or tools. */
 export function renderModelRequest(request: unknown, registry: RequestRegistry): StructuredCall<unknown> {
@@ -84,23 +79,11 @@ export async function runAttempt(request: RelayRequest, call: StructuredCall<unk
     const checked = options.checkLeak(validated, options.registry, call.schema);
     if (!checked.ok) { outcome = checked.reason === "schema_refusal" ? "schema_refusal" : "leak_refusal"; }
     else {
-      const providerAnswer = call.schema.parse(checked.answer);
+      call.schema.parse(checked.answer);
       if (checked.redacted) { outcome = "leak_refusal"; }
       else {
-        let final: ReturnType<HandleOptions["checkLeak"]> = checked;
-        if (request.template === "finding-headlines") {
-          const text = createInstructionText({ templates: options.registry.includes ?? {}, descriptions: options.registry.descriptions ?? {} });
-          // The internal report carries finalized wording and reasons, outside the provider schema.
-          const composed = cleanHeadlineAnswer(providerAnswer, request.inputs.data.evidence as HeadlineEvidence[], createRequestTools(text).headlineFallbackQuestion());
-          // Composition adds trusted fallback and evidence text, so it has its own final boundary.
-          const schema = modelAnswerSchema(request, call.schema);
-          final = options.checkLeak(composed, options.registry, schema);
-          if (final.ok && !final.redacted) schema.parse(final.answer);
-        }
-        if (!final.ok) outcome = final.reason === "schema_refusal" ? "schema_refusal" : "leak_refusal";
-        else if (final.redacted) outcome = "leak_refusal";
         // Missing usage is handled below as unknown spend, not an invalid model answer.
-        else if (counts) answer = relayAnswer.parse({ ok: true, nonce: request.nonce, answer: final.answer, usage: counts, redacted: false });
+        if (counts) answer = relayAnswer.parse({ ok: true, nonce: request.nonce, answer: checked.answer, usage: counts, redacted: false });
       }
     }
   } catch (error) {

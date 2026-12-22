@@ -52,12 +52,12 @@ const sharedModules = new Map<string, Readonly<{ loaderAllowed: boolean; publicS
 // its export looks public or a bundler would discard its private implementation.
 const cliModules = new Set([
   ...["agent-folder", "analysis-selection", "analysis-preview", "analysis-reader", "analysis-proposal", "api-types", "api", "browser", "claude-code-permission",
-    "commands/analyze", "commands/balance", "commands/finding", "commands/login", "commands/logout", "commands/optimize", "commands/skipped", "ci-evidence", "ci-unchanged",
+    "commands/analyze", "commands/finding", "commands/login", "commands/logout", "commands/optimize", "commands/skipped", "ci-evidence", "ci-unchanged",
     "ci-setup", "ci-setup-files", "ci-setup-gh", "ci-setup-workflow",
     "compatibility", "completion-delivery", "completion-recovery", "context", "credentials", "development-relay", "email-sign-in",
     "analysis-coverage", "cost-curve-eval", "cost-curve-local", "cost-curve-relay", "cost-curve-report", "cost-curve-run",
     "cost-curve-state", "cost-curve-vizier", "cost-curve-worktrees", "finding-details", "max-dollars",
-    "failure-summary", "finding-display", "finding-lookup", "finding-settings", "fix-requests", "git", "intake-payload", "json-output", "main",
+    "runs", "failure-summary", "finding-display", "finding-lookup", "finding-settings", "fix-requests", "git", "intake-payload", "json-output", "main",
     "mcp-analysis-jobs", "mcp-analysis-markers", "mcp-failure", "mcp", "output", "prior-completion", "relay-check", "relay-failure", "relay-planning", "relay-preparation", "report-excerpts",
     "proposal-files", "result-check", "results-upload", "saved-results", "scope-choices", "sign-in-input", "sign-in", "skipped-files",
     "suggested-email", "summary", "sent-files-disclosure"].map(name => `cli/${name}`),

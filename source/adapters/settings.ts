@@ -26,10 +26,11 @@ export function releaseRunSettings(settings: JobSettings, options: { wholeAnalys
 
 /** A console release admits one template and format per route; experiments require a separately published release. */
 export function relayAnalysisCallSettings(settings: JobSettings): JobSettings {
-  return Object.freeze({ ...settings,
-    // Bundle capabilities do not prove that the console's signed release admits these extra routes.
-    CF_FINDING_HEADLINES: "0", CF_AUTO_SPLIT: "0",
-    CF_FINDING_QUALITY: "0", CF_FIX_EXPECTED_OUTCOME: "1", CF_UNTRUSTED_CONTENT_CHECK: "1",
+  const { CF_FINDING_HEADLINES: _retiredHeadlines, ...current } = settings;
+  void _retiredHeadlines;
+  return Object.freeze({ ...current,
+    CF_AUTO_SPLIT: "0",
+    CF_FINDING_QUALITY: "0", CF_FIX_EXPECTED_OUTCOME: "1", CF_MERGED_FINDING_WORDING: "1", CF_UNTRUSTED_CONTENT_CHECK: "1",
     CF_FINDING_BETTER_AS_CODE: "0", CF_FINDING_AUDIENCE: "0", CF_NOT_ACTIVE_GROUP: "0",
     CF_FIX_RULE_REUSE: "1", CF_SOURCE_NOTES_VALID: "0",
   });
@@ -122,8 +123,6 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
   }));
   const scanPriority = caller?.CF_CODE_SCAN_PRIORITY ?? env.CF_CODE_SCAN_PRIORITY ?? "1";
   if (scanPriority !== "0" && scanPriority !== "1") throw new Error("CF_CODE_SCAN_PRIORITY must be 0 or 1.");
-  const choice = caller?.CF_FINDING_HEADLINES || env.CF_FINDING_HEADLINES || "0";
-  if (choice !== "0" && choice !== "1") throw new Error("CF_FINDING_HEADLINES must be 0 or 1.");
   const outside = caller?.CF_IMPORT_OUTSIDE_LOADERS || env.CF_IMPORT_OUTSIDE_LOADERS || "0";
   const skippedFiles = readSkippedFilesSetting(caller?.CF_SKIPPED_FILES ?? env.CF_SKIPPED_FILES);
   const folderParts = caller?.CF_FOLDER_PARTS ?? env.CF_FOLDER_PARTS;
@@ -140,6 +139,7 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
   const gitignoreOutput = caller?.CF_LOCAL_GITIGNORE_OUTPUT ?? env.CF_LOCAL_GITIGNORE_OUTPUT;
   const chooseAgent = caller?.CF_CHOOSE_AGENT ?? env.CF_CHOOSE_AGENT;
   const findingAudience = caller?.CF_FINDING_AUDIENCE ?? env.CF_FINDING_AUDIENCE;
+  const mergedWording = caller?.CF_MERGED_FINDING_WORDING ?? env.CF_MERGED_FINDING_WORDING;
   const architecture = caller?.CF_LOCAL_ARCHITECTURE ?? env.CF_LOCAL_ARCHITECTURE;
   const costFindings = caller?.CF_COST_FINDINGS ?? env.CF_COST_FINDINGS;
   const costCurve = caller?.CF_COST_CURVE ?? env.CF_COST_CURVE;
@@ -154,7 +154,7 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
     CF_MULTI_ENTRY: caller?.CF_MULTI_ENTRY ?? env.CF_MULTI_ENTRY,
     CF_LOCAL_IMPORT_RESOLUTION: caller?.CF_LOCAL_IMPORT_RESOLUTION ?? env.CF_LOCAL_IMPORT_RESOLUTION });
   for (const [name, value] of Object.entries({ CF_LOCAL_COMMITTED_ONLY: committedOnly, CF_LOCAL_BATCH_BLOBS: batchBlobs, CF_SECRET_PREFLIGHT: secretPreflight, CF_SECRET_TEST_SKIP: secretTestSkip,
-    CF_LOCAL_GITIGNORE_OUTPUT: gitignoreOutput, CF_CHOOSE_AGENT: chooseAgent, CF_FINDING_AUDIENCE: findingAudience,
+    CF_LOCAL_GITIGNORE_OUTPUT: gitignoreOutput, CF_CHOOSE_AGENT: chooseAgent, CF_FINDING_AUDIENCE: findingAudience, CF_MERGED_FINDING_WORDING: mergedWording,
     CF_RELAY_ANALYSIS: relayAnalysis, CF_COST_FINDINGS: costFindings, CF_COST_CURVE: costCurve, CF_REQUEST_ESTIMATES: requestEstimates, CF_REQUEST_FRAME_BUDGET: frameBudget, ...fixing })) {
     if (value !== undefined && value !== "0" && value !== "1") throw new Error(`${name} must be 0 or 1.`);
   }
@@ -165,7 +165,7 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
   // Disabling coverage must not introduce feature choices into the earlier importer.
   const importer = coverage === "1" ? Object.fromEntries(Object.entries(importerCoverageDefaults).map(([name, value]) =>
     [name, name === "CF_IMPORT_FRAMEWORK_GRAPH" ? frameworkGraph : caller?.[name] || env[name] || value])) : { CF_IMPORT_COVERAGE: coverage };
-  return snapshotSettings(captureArchitectureSettings({ ...supplied, ...importer, ...features, CF_CODE_SCAN_PRIORITY: scanPriority, CF_FINDING_HEADLINES: choice, CF_IMPORT_OUTSIDE_LOADERS: outside, CF_REFUSE_TOO_LARGE: refuseTooLarge, CF_SKIPPED_FILES: skippedFiles, CF_REQUEST_ESTIMATES: requestEstimates,
+  return snapshotSettings(captureArchitectureSettings({ ...supplied, ...importer, ...features, CF_CODE_SCAN_PRIORITY: scanPriority, CF_IMPORT_OUTSIDE_LOADERS: outside, CF_REFUSE_TOO_LARGE: refuseTooLarge, CF_SKIPPED_FILES: skippedFiles, CF_REQUEST_ESTIMATES: requestEstimates,
     ...(relayAnalysis === undefined ? {} : { CF_RELAY_ANALYSIS: relayAnalysis }),
     ...(architecture === undefined ? {} : { CF_LOCAL_ARCHITECTURE: architecture }),
     ...(committedOnly === undefined ? {} : { CF_LOCAL_COMMITTED_ONLY: committedOnly }),
@@ -176,6 +176,7 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
     ...(gitignoreOutput === undefined ? {} : { CF_LOCAL_GITIGNORE_OUTPUT: gitignoreOutput }),
     ...(chooseAgent === undefined ? {} : { CF_CHOOSE_AGENT: chooseAgent }),
     ...(findingAudience === undefined ? {} : { CF_FINDING_AUDIENCE: findingAudience }),
+    ...(mergedWording === undefined ? {} : { CF_MERGED_FINDING_WORDING: mergedWording }),
     ...(costFindings === undefined ? {} : { CF_COST_FINDINGS: costFindings }),
     ...(costCurve === undefined ? {} : { CF_COST_CURVE: costCurve }),
     ...(folderParts === undefined ? {} : { CF_FOLDER_PARTS: folderParts }),

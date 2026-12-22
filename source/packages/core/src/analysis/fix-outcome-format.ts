@@ -1,5 +1,6 @@
 import { z } from "zod";
-import type { JobSettings } from "../settings";
+import { wordingWireFields } from "../requests/wording-schema";
+import { mergedFindingWordingEnabled, type JobSettings } from "../settings";
 import { description } from "../llm/description-ref";
 import { findingAudienceSchema } from "../data/finding-types";
 import { findingAudienceEnabled } from "./finding-audience-switch";
@@ -8,10 +9,12 @@ import { notActiveEnabled } from "./finding-activity-switch";
 import { betterAsCodeEnabled } from "./better-as-code-switch";
 import { untrustedContentCheckEnabled } from "./untrusted-content-switch";
 import { sourceNotesSchema } from "./source-notes-schema";
-import { findingsSchema, findingsSchemaFor, inspectFixSchema, rawFindingSchema } from "./wire-schemas";
+import { findingsSchemaFor, inspectFixSchema, compactInspectFixSchema, rawFindingSchema } from "./wire-schemas";
 
 // Selection and enumeration share these axes so a new format switch also ships in the bundle.
 const FORMAT_SWITCHES = {
+  wording: { setting: "CF_MERGED_FINDING_WORDING", enabled: mergedFindingWordingEnabled,
+    suffix: "-no-wording", suffixWhen: false },
   expectedOutcome: { setting: "CF_FIX_EXPECTED_OUTCOME", enabled: (settings: JobSettings) => settings.CF_FIX_EXPECTED_OUTCOME !== "0",
     suffix: "-no-outcome", suffixWhen: false },
   untrustedContent: { setting: "CF_UNTRUSTED_CONTENT_CHECK", enabled: untrustedContentCheckEnabled,
@@ -43,12 +46,6 @@ export function findingsFormatVariants() {
   return variants.map(settings => ({ ...findingsFormat(settings), schema: findingsAnswerSchema(settings) }));
 }
 
-function withoutOutcome(schema: typeof findingsSchema) {
-  return z.object({ findings: z.array(schema.shape.findings.element.extend({
-    fixes: z.array(inspectFixSchema.omit({ expectedOutcome: true })).min(1),
-  })) });
-}
-type FindingsAnswer = z.infer<ReturnType<typeof withoutOutcome>> | z.infer<typeof findingsSchema>;
 // A nested provider object exceeds the established grammar budget; saved data stays structured.
 const wireActivity: z.ZodType<string | undefined> = z.string();
 const wireActivitySchema = wireActivity.catch(undefined);
@@ -67,8 +64,11 @@ export type SavedFinding = z.infer<typeof savedFindingsSchema>[number];
 export function findingsAnswerSchema(settings: JobSettings) {
   const format = findingsFormat(settings);
   const complete = findingsSchemaFor(format.settings);
-  const base = format.switches.expectedOutcome ? complete : withoutOutcome(complete);
-  const finding = base.shape.findings.element;
+  const fix = format.switches.wording ? compactInspectFixSchema : inspectFixSchema;
+  const base = z.object({ findings: z.array(complete.shape.findings.element.extend({
+    fixes: z.array(format.switches.expectedOutcome ? fix : fix.omit({ expectedOutcome: true })).min(1),
+  })) });
+  const finding = format.switches.wording ? base.shape.findings.element.extend(wordingWireFields) : base.shape.findings.element.omit({ headline: true, ifLeft: true });
   // Parsing may discard a bad label while the provider still requires the field.
   const audience: z.ZodType<z.infer<typeof findingAudienceSchema> | undefined> = findingAudienceSchema.describe(description("finding-audience"));
   const withAudience = format.switches.audience ? finding.extend({ audience: audience.catch(undefined) }) : finding;
@@ -76,9 +76,6 @@ export function findingsAnswerSchema(settings: JobSettings) {
     ? withAudience.extend({ activity: wireActivitySchema }) : withAudience) });
 }
 
-export function findingsFromAnswer(answer: FindingsAnswer): SavedFinding[] {
-  return parseSavedFindings(answer.findings);
-}
 export function parseSavedFindings(raw: unknown): SavedFinding[] {
   return savedFindingsSchema.parse(raw);
 }

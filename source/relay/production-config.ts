@@ -1,5 +1,6 @@
 import { RELAY_PORT } from "../contract/messages.ts";
 import { createHash, createPublicKey } from "node:crypto";
+import { isIP } from "node:net";
 import { z } from "zod";
 import { kmsKeyName, kmsKeyVersionName } from "../transport/kms.ts";
 import { workloadPolicy, workloadPolicyBytes, type WorkloadPolicy } from "../gatekeeper/trust/policy.ts";
@@ -11,22 +12,37 @@ import { carrierRecipient } from "../transport/private-carrier";
 export type ProductionEnginePin = z.infer<typeof enginePin>;
 
 declare const __RELAY_BILLING_PROFILE__: string | undefined;
+declare const __RELAY_STAGING_BILLING_ENDPOINT__: string | undefined;
 
 export const billingProfile = z.enum(["production", "staging"]);
+const productionBillingEndpoint = "https://app.counterfactlabs.com/api/cli/relay-reservations";
 
 /** Only reviewed release inputs choose a console; host settings never supply an address. */
-export function billingEndpointFor(profile: unknown = "production"): string {
-  return billingProfile.parse(profile) === "staging"
-    ? "https://REDACTED_STAGING_HOSTNAME/api/cli/relay-reservations"
-    : "https://app.counterfactlabs.com/api/cli/relay-reservations";
+export function billingEndpointFor(profile: unknown = "production", stagingEndpoint?: unknown): string {
+  try {
+    if (billingProfile.parse(profile) === "production") {
+      if (stagingEndpoint !== undefined) throw new Error();
+      return productionBillingEndpoint;
+    }
+    if (typeof stagingEndpoint !== "string") throw new Error();
+    const url = new URL(stagingEndpoint), production = new URL(productionBillingEndpoint);
+    if (url.protocol !== "https:" || url.username || url.password || url.port || url.search || url.hash ||
+      url.pathname !== production.pathname || isIP(url.hostname) || url.hostname === "counterfactlabs.com" ||
+      url.hostname.endsWith(".counterfactlabs.com") ||
+      !/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/.test(url.hostname) ||
+      stagingEndpoint !== `https://${url.hostname}${production.pathname}`) throw new Error();
+    return stagingEndpoint;
+  } catch { throw new Error("Invalid release billing destination"); }
 }
 
 export function compiledBillingEndpoint(): string {
-  return billingEndpointFor(typeof __RELAY_BILLING_PROFILE__ === "undefined" ? undefined : __RELAY_BILLING_PROFILE__);
+  return billingEndpointFor(typeof __RELAY_BILLING_PROFILE__ === "undefined" ? undefined : __RELAY_BILLING_PROFILE__,
+    typeof __RELAY_STAGING_BILLING_ENDPOINT__ === "undefined" ? undefined : __RELAY_STAGING_BILLING_ENDPOINT__);
 }
 
 export function matchBillingProfile(actual: unknown, expected: unknown): void {
-  if (billingEndpointFor(actual) !== billingEndpointFor(expected)) throw new Error("Release billing profile differs");
+  if (billingProfile.parse(actual === undefined ? "production" : actual) !== billingProfile.parse(expected === undefined ? "production" : expected))
+    throw new Error("Release billing profile differs");
 }
 
 export function validateProductionEngine(value: unknown): ProductionEnginePin {
@@ -131,7 +147,7 @@ export function validateWorkloadKeyPair(value: { bundleKey: string; modelKey: st
 }
 
 /** Release tooling supplies resolved resources; startup only authenticates their plain public facts. */
-export function validateProductionRelease(value: unknown): ProductionReleaseFacts & StartupDestinations {
+export function validateProductionReleaseFacts(value: unknown): ProductionReleaseFacts {
   const facts = releaseFacts.parse(value);
   if (facts.stagingNativeAcceptance && !facts.stagingEvidenceRecipient) throw new Error("Staging evidence recipient required");
   if (facts.stagingNativeAcceptance ? !facts.engine || !facts.stagingNativePolicySha256 : facts.stagingNativePolicySha256 !== undefined)
@@ -153,16 +169,24 @@ export function validateProductionRelease(value: unknown): ProductionReleaseFact
   try { kmsKeyVersionName(facts.credentialKeyVersion); } catch { throw new Error("Invalid production release"); }
   if (facts.credentialKeyVersion !== facts.expectedModelKeyVersion ||
     !facts.credentialKeyVersion.startsWith(`${facts.modelKey}/cryptoKeyVersions/`)) throw new Error("Invalid production release");
-  return withProductionStartupConfig(facts);
+  return facts;
 }
 
-// Unpublished source has empty pins; attach destinations now and validate when startup runs.
+export function validateProductionRelease(value: unknown): ProductionReleaseFacts & StartupDestinations {
+  return withProductionStartupConfig(validateProductionReleaseFacts(value));
+}
+
+// Entry modules can carry staging pins without build defines; resolve their address when startup reads it.
 export function withProductionStartupConfig<T extends ProductionReleaseInput>(facts: T): T & StartupDestinations {
+  const profile = facts.billingProfile;
   return {
     ...facts, bundlePath: productionStartupConfig.bundlePath,
     enginePath: productionStartupConfig.enginePath,
     modelCredentialPath: productionStartupConfig.modelCredentialSource.path,
-    providerAddress: productionStartupConfig.providerAddress, billingEndpoint: billingEndpointFor(facts.billingProfile),
+    providerAddress: productionStartupConfig.providerAddress,
+    get billingEndpoint() {
+      return profile === "staging" ? billingEndpointFor("staging", compiledBillingEndpoint()) : billingEndpointFor(profile);
+    },
     port: productionStartupConfig.port,
   };
 }
