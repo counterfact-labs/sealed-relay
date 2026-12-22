@@ -46,6 +46,56 @@ credential were scanned with the exported credential-detection owner. No
 credential matches or private operator paths remained. No source redaction was
 needed: the staging hostname redacted in 1.1.2 is absent at this commit.
 
+## Upstream tests for the runtime source
+
+The export publishes the runtime import closure only, so `source/` contains no
+test files, as in 1.1.2. The tests for the runtime behavior added in this update
+live upstream at commit `e1eec08de6f82ee828e43a8c1a56731fd479e068`, where each
+module below is byte-identical to its copy in `source/`. The native harnesses
+(`relay/native/engine-control-harness.c`, `engine-resource-control-harness.c`, and
+`engine-resources.test.c.txt`) include the `.c` files directly. These tests were
+not rerun in this repository.
+
+- `transport/private-carrier.ts` (`sealPrivateCarrier`, `openPrivateCarrier`):
+  `transport/private-carrier.test.ts`. "private carriers use fresh hybrid
+  encryption bound to the reviewed recipient and exact challenge" checks the
+  round trip and refuses a changed `bindingSha256`, a changed `recipientSha256`, a
+  modified ciphertext, a zeroed tag, and a binding with a different nonce set.
+  "recipient pins reject private, noncanonical, weak and mismatched public keys"
+  refuses a wrong recipient key. "private carriers require a full GCM tag and
+  nonempty authenticated ciphertext" refuses truncated tags and empty ciphertext,
+  and "maximum staging tokens and escaped report bytes fit in one authenticated
+  carrier" checks the size limit. The envelope schema has
+  `contract/private-carrier.test.ts`.
+- `relay/native/engine-spawner.c`: `relay/native/engine-spawner.test.ts` ("the
+  fixed control wire refuses malformed packets and extra descriptors") and
+  `relay/native/engine-resources.test.ts` ("the native spawner gates exec on
+  placement, reuses only reaped slots and contains a child loss").
+- `relay/native/engine-resources.c`: `relay/native/engine-resources.test.ts`,
+  including "staging resource observations reject malformed counters and count
+  newline-separated slot members", "staging snapshot failures and out-of-policy
+  slots leave the native spawner and siblings usable", and "staging placement
+  contains a dead child while live-child and resource-integrity failures remain
+  fatal".
+- `relay/staging-native-acceptance.ts`: `relay/staging-native-acceptance.test.ts`,
+  including "the fixed schedule refuses single-slot and changed policy inputs
+  before any spawn", "malformed hardened-child observations close all created
+  children and cannot produce a report", and "a failed native controller snapshot
+  closes the child before returning a fixed refusal".
+- `packages/core/src/conventions/content-secrets.ts`:
+  `packages/core/src/conventions/content-secrets.test.ts`, including "environment
+  reference placeholders require uppercase names", "a whole GitHub Actions context
+  reference is a placeholder and an expression with a literal is not", and
+  "finding collection handles unordered matches, duplicate kinds and line
+  boundaries".
+- `transport/sts.ts`: `transport/sts.test.ts`, including "only HTTP 400 or 403
+  with the exact expected condition refusal counts", "curl returns only the status
+  and classification, dropping access tokens and response text", and "OIDC
+  authentication refuses HTTP success without a valid credential and suppresses
+  all private errors".
+
+Each behavior named in the review has an upstream test; none was found missing.
+
 ## Public reproduction and publication gaps
 
 The exact native compiler distribution has no published tarball. Its pins equal
