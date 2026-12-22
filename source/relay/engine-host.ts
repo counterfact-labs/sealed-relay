@@ -1,3 +1,4 @@
+import { callRefusalReason } from "../packages/core/src/contracts/call-refusal";
 import { StructuredOutputError } from "../packages/core/src/contracts/model-errors";
 import { randomBytes } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -138,7 +139,9 @@ export async function createConfinedSession(input: Input): Promise<ConfinedSessi
       current();
       const code = analysisFailureCode.safeParse(error && typeof error === "object" && "code" in error ? error.code : undefined);
       if (code.success) call.failure = code.data;
-      return { type: "refused", requestId: message.requestId, operation: "model", code: call.failure };
+      const refusal = callRefusalReason.safeParse(error && typeof error === "object" && "refusalReason" in error ? error.refusalReason : undefined);
+      return { type: "refused", requestId: message.requestId, operation: "model", code: call.failure,
+        ...(call.failure === "reservation" && refusal.success ? { refusalReason: refusal.data } : {}) };
     }
   }
   try {

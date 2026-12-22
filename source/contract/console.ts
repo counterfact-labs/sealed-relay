@@ -91,6 +91,7 @@ export const localStartResultSchema = z.union([localStartResponseSchema, z.stric
 export type LocalStartResponse = z.infer<typeof localStartResponseSchema>;
 
 export const relayPlanSchema = z.strictObject({
+  runBudgetProtocol: z.literal(1).optional(),
   bundleVersion: id, bundleHash: z.string().regex(/^[a-f0-9]{64}$/), relayVersion: id,
   calls: z.array(z.strictObject({ routeId: id, model: id, calls: count(512), maxInputBytes: count(PLANNED_INPUT_BYTES),
     maxInputTokens: count(200_000), maxOutputTokens: count(64_000) })).min(1).max(64)

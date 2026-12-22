@@ -1,3 +1,4 @@
+import { CallRefusalError } from "@counterfact-labs/analysis-core/contracts/call-refusal";
 import { isPublicModelError } from "@counterfact-labs/analysis-core/contracts/model-errors";
 import { analysisCallFailureCode, analysisFailure } from "@counterfact-labs/analysis-core/contracts/relay-analysis";
 import type { GatekeeperClient } from "./client";
@@ -75,6 +76,7 @@ export function relayModel(options: RelayModelOptions): ModelExecutor {
         throw new Error("Relay request could not finish");
       }
       if (!reply.ok) {
+        if (reply.code === "reservation" && reply.refusalReason === "budget") throw new CallRefusalError("budget");
         const error = analysisFailure(analysisCallFailureCode(reply.code));
         if (isPublicModelError(error)) throw error;
         throw new Error(`Relay refused the request: ${reply.code}`);

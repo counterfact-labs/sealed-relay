@@ -1,3 +1,4 @@
+import { CallRefusalError } from "../packages/core/src/contracts/call-refusal";
 import { randomUUID } from "node:crypto";
 import { createModelCallIdentities } from "../packages/core/src/contracts/model-call-identity";
 import { analysisFailure } from "../packages/core/src/contracts/relay-analysis";
@@ -10,7 +11,10 @@ export function createChildPorts(peer: Pick<EngineProcessPeer, "request">) {
   const identities = createModelCallIdentities({ mintId: randomUUID });
   async function callback(message: Parameters<EngineProcessPeer["request"]>[0]) {
     const reply = await peer.request(message);
-    if (reply.type === "refused") throw analysisFailure(reply.code);
+    if (reply.type === "refused") {
+      if (reply.operation === "model" && reply.code === "reservation" && reply.refusalReason) throw new CallRefusalError(reply.refusalReason);
+      throw analysisFailure(reply.code);
+    }
     if (reply.type !== "reply" || reply.operation !== message.type) throw analysisFailure("unavailable");
     return reply;
   }

@@ -4,7 +4,7 @@ import type { SkippedFile } from "../analysis/code-agents/skipped-files";
 
 export type AgentProposal = {
   agentName: string;
-  files: { path: string; role: "prompt" | "tools" | "model-calling code" | "config" | "other" }[];
+  files: { path: string; role: "prompt" | "tools" | "model-calling code" | "config" | "other"; source?: "folder" }[];
 };
 export type ProposalRejectionReason = SkippedFile["reason"] | "coding-guide" | "duplicate";
 export type ProposalOmission = { path: string; reason: ProposalRejectionReason; proposalIndex: number };
@@ -31,7 +31,7 @@ const proposalFile = z.object({
     path: z.string().min(1).max(512).regex(/^(?![A-Za-z]:)(?![/\\])(?!.*(?:^|[/\\])\.\.(?:[/\\]|$))[^\p{C}\p{Zl}\p{Zp}]+$/u)
       .describe("Paths are relative to the agent folder."),
     role: z.enum(["prompt", "tools", "model-calling code", "config", "other"]),
-
+    source: z.literal("folder").optional(),
 });
 const proposalFiles = <T extends z.ZodType<AgentProposal["files"][number]>>(file: T) => z.array(file).max(200);
 export const agentProposalSchema = z.object({

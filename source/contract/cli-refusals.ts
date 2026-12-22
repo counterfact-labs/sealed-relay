@@ -23,7 +23,7 @@ export function internalFailureMessage(error: unknown): string | undefined {
   return error instanceof Error && "code" in error && error.code === "missing_captured_read_limits" ? START_FAILURE_MESSAGE : undefined;
 }
 
-export const RESERVATION_EXPIRED_MESSAGE = "This reservation expired. Start a new analysis.";
+export const RESERVATION_EXPIRED_MESSAGE = "The analysis took too long to finish. Start a new analysis.";
 
 export const FINISH_FAILURE_MESSAGE = "The analysis couldn't finish. Try again.";
 export const OUTPUT_PATH_MESSAGE = "Counterfact couldn't safely write results in the output folder. Check its permissions and remove any links in that folder, then try again.";
@@ -71,10 +71,10 @@ export const relayFailureMessages: Readonly<Partial<Record<FailureReason, string
 
 export const analysisFailureMessages: Readonly<Partial<Record<FailureReason, string>>> = {
   ...relayFailureMessages,
-  relay_unreachable: "Counterfact couldn't establish or keep a valid relay connection. Try the analysis again.",
+  relay_unreachable: "Counterfact could not connect to its analysis service or lost the connection. Check your internet connection, then try the analysis again.",
   relay_local_closed: "Counterfact closed this analysis connection on this computer before the analysis finished. Try the analysis again.",
   console_unavailable: "Counterfact's analysis service is unavailable. Try again later.",
-  reservation: "Counterfact couldn't authorize this analysis. Start a new analysis.",
+  reservation: "Counterfact could not confirm permission to analyze these files. Start a new analysis.",
   leak_refused: "Counterfact stopped this analysis because its response failed a safety check.",
   cancelled: "The analysis was cancelled.",
 } as const;
@@ -108,7 +108,7 @@ export function keptResultsMessage(kind: "pending" | "retained", lateResend = fa
 }
 
 export const RESULTS_TOO_LARGE_MESSAGE = "The results were too large to save. Try again.";
-export const COMMITTED_FILES_MESSAGE = "Counterfact analyzes the committed version of the agent's files. Commit your changes, then try again.";
+export { COMMITTED_FILES_MESSAGE } from "@counterfact-labs/analysis-core/contracts/file-refusal";
 const unsupportedCliVersion = "This version of Counterfact can't run analyses. Update it: npm install -g @counterfact-labs/cli@latest.";
 const updatePlugin = "Update the Counterfact plugin: run `claude plugin update counterfact@counterfact-labs`, then restart Claude Code. If analyses are still refused, restart Claude Code once more.";
 const unsupportedPluginVersion = `This version of Counterfact can't run analyses. ${updatePlugin}`;
@@ -121,7 +121,7 @@ const updateCli = plugin ? updatePlugin : "Update Counterfact: run npm install -
 const localReadFailure = "Counterfact couldn't read the selected file or folder. Check that it exists and is readable, then try again.";
 
 export const localRefusals = {
-  secret_scan_refused: "The secret scan found credentials. Analysis will stop before sending anything. This analysis didn't use a run. Run analyze --preview to see the file paths and secret kinds.",
+  secret_scan_refused: "The secret scan found credentials. Analysis will stop before sending anything. This analysis didn't use a run. Run counterfact-labs analyze --preview to see the file paths and secret kinds.",
   preview_unreadable: "The saved file preview can't be read. Run the file preview again.",
   preview_outdated: "Run the file preview again before this analysis. The saved results add an input missing from the earlier preview.",
   max_dollars_exceeded: "This analysis costs more than the limit you set, so it didn't start. This analysis didn't use a run.",

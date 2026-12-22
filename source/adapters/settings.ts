@@ -29,11 +29,18 @@ export function relayAnalysisCallSettings(settings: JobSettings): JobSettings {
   const { CF_FINDING_HEADLINES: _retiredHeadlines, ...current } = settings;
   void _retiredHeadlines;
   return Object.freeze({ ...current,
-    CF_AUTO_SPLIT: "0",
+    CF_AUTO_SPLIT: "0", CF_CI_FILE_PICKING: settings.CF_CI_FILE_PICKING === "0" ? "0" : "1",
     CF_FINDING_QUALITY: "0", CF_FIX_EXPECTED_OUTCOME: "1", CF_MERGED_FINDING_WORDING: "1", CF_UNTRUSTED_CONTENT_CHECK: "1",
     CF_FINDING_BETTER_AS_CODE: "0", CF_FINDING_AUDIENCE: "0", CF_NOT_ACTIVE_GROUP: "0",
     CF_FIX_RULE_REUSE: "1", CF_SOURCE_NOTES_VALID: "0",
+    // Relays before 1.1.4 default source notes on; sending the choice keeps them off unless CF_SOURCE_NOTES=1.
+    CF_SOURCE_NOTES: current.CF_SOURCE_NOTES === "1" ? "1" : "0",
   });
+}
+
+/** A release admits source notes even when individual analyses leave them off. */
+export function relayReleaseSettings(settings: JobSettings): JobSettings {
+  return Object.freeze({ ...settings, CF_SOURCE_NOTES: "1" });
 }
 
 // Local startup and retention checks share this profile; snapshots never fill it implicitly.
@@ -114,7 +121,9 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
     if (value !== "0" && value !== "1") throw new Error(`${name} must be 0 or 1.`);
     return [name, value];
   }));
-  const supplied = snapshotSettings({ ...(caller ?? env), ...inherited });
+  const previousLimits = caller?.CF_ANALYSIS_LIMITS_PREVIOUS ?? env.CF_ANALYSIS_LIMITS_PREVIOUS;
+  const supplied = snapshotSettings({ ...(caller ?? env), ...inherited,
+    ...(previousLimits === undefined ? {} : { CF_ANALYSIS_LIMITS_PREVIOUS: previousLimits }) });
   const relayAnalysis = supplied.CF_RELAY_ANALYSIS ?? (caller === undefined ? undefined : env.CF_RELAY_ANALYSIS);
   const features = Object.fromEntries(["CF_RAISED_READ_LIMITS", "CF_AUTO_SPLIT", "CF_CROSS_FOLDER_AGENTS"].map(name => {
     const value = caller?.[name] ?? env[name] ?? "0";
@@ -138,6 +147,7 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
   // Older saved settings and replay recordings still contain this inert field.
   const gitignoreOutput = caller?.CF_LOCAL_GITIGNORE_OUTPUT ?? env.CF_LOCAL_GITIGNORE_OUTPUT;
   const chooseAgent = caller?.CF_CHOOSE_AGENT ?? env.CF_CHOOSE_AGENT;
+  const ciFilePicking = caller?.CF_CI_FILE_PICKING ?? env.CF_CI_FILE_PICKING;
   const findingAudience = caller?.CF_FINDING_AUDIENCE ?? env.CF_FINDING_AUDIENCE;
   const mergedWording = caller?.CF_MERGED_FINDING_WORDING ?? env.CF_MERGED_FINDING_WORDING;
   const architecture = caller?.CF_LOCAL_ARCHITECTURE ?? env.CF_LOCAL_ARCHITECTURE;
@@ -154,7 +164,7 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
     CF_MULTI_ENTRY: caller?.CF_MULTI_ENTRY ?? env.CF_MULTI_ENTRY,
     CF_LOCAL_IMPORT_RESOLUTION: caller?.CF_LOCAL_IMPORT_RESOLUTION ?? env.CF_LOCAL_IMPORT_RESOLUTION });
   for (const [name, value] of Object.entries({ CF_LOCAL_COMMITTED_ONLY: committedOnly, CF_LOCAL_BATCH_BLOBS: batchBlobs, CF_SECRET_PREFLIGHT: secretPreflight, CF_SECRET_TEST_SKIP: secretTestSkip,
-    CF_LOCAL_GITIGNORE_OUTPUT: gitignoreOutput, CF_CHOOSE_AGENT: chooseAgent, CF_FINDING_AUDIENCE: findingAudience, CF_MERGED_FINDING_WORDING: mergedWording,
+    CF_LOCAL_GITIGNORE_OUTPUT: gitignoreOutput, CF_CHOOSE_AGENT: chooseAgent, CF_CI_FILE_PICKING: ciFilePicking, CF_FINDING_AUDIENCE: findingAudience, CF_MERGED_FINDING_WORDING: mergedWording,
     CF_RELAY_ANALYSIS: relayAnalysis, CF_COST_FINDINGS: costFindings, CF_COST_CURVE: costCurve, CF_REQUEST_ESTIMATES: requestEstimates, CF_REQUEST_FRAME_BUDGET: frameBudget, ...fixing })) {
     if (value !== undefined && value !== "0" && value !== "1") throw new Error(`${name} must be 0 or 1.`);
   }
@@ -175,6 +185,7 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
     ...(secretTestSkip === undefined ? {} : { CF_SECRET_TEST_SKIP: secretTestSkip }),
     ...(gitignoreOutput === undefined ? {} : { CF_LOCAL_GITIGNORE_OUTPUT: gitignoreOutput }),
     ...(chooseAgent === undefined ? {} : { CF_CHOOSE_AGENT: chooseAgent }),
+    ...(ciFilePicking === undefined ? {} : { CF_CI_FILE_PICKING: ciFilePicking }),
     ...(findingAudience === undefined ? {} : { CF_FINDING_AUDIENCE: findingAudience }),
     ...(mergedWording === undefined ? {} : { CF_MERGED_FINDING_WORDING: mergedWording }),
     ...(costFindings === undefined ? {} : { CF_COST_FINDINGS: costFindings }),

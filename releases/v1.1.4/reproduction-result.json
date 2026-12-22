@@ -1,0 +1,42 @@
+{
+  "relayVersion": "relay-1.1.4",
+  "mode": "image",
+  "results": [
+    {
+      "digest": "sha256:854eb1d13e247ed17ec6ac9e39a4faa6ed17a16f0b57a99f04dad293779bccc1",
+      "artifactSha256": "20cdebcdb492329316424bde7d17e81550d6f4138cc2a075c6242593bfed8916",
+      "created": "2026-12-22T11:06:05Z",
+      "payload": {
+        "app/release.pub": "a613ceeda4217fe8525954b5bfa02bfe9d3972c08fe2c613e52bf9446f66d244",
+        "app/runtime.mjs": "b7df4a2d0cd0f895da506168e1be211610461aacd5438a43d87c287e7aff5f36",
+        "opt/counterfact/bundle/engine-sealed.json": "ff647c7b70851fc52155fa760e708561fd690183d430e8153c2fefb580b5c66c",
+        "opt/counterfact/bundle/sealed.json": "f2eda6511313bb47f3f07f4f649ab3da7d977d89e8c4397b6ff83aa533574a95",
+        "opt/counterfact/relay/model-credential.enc": "7acd84061d5c1cf37b17b957fa1c419d4fe789896d8768c13d30a9aee5c6abc6",
+        "app/lock-root": "781cb3785cfa893d268ec4fbdda243e57bd95b7afdce98a47a89589ad5dcfa4f",
+        "nodejs/engine-bootstrap.mjs": "d41671e0c25237e6fcca216bb409cd1cea7baaa2bdbaab626b02d730f809014a",
+        "nodejs/engine-channel.node": "65e7c986870753ddb405f154c4f0cf094f6a55250f8f4fac2ddecdb7d5389830",
+        "app/engine-resources.json": "6f7217b1e2a0076f070acfe792a0b27ff2b5eab2b84fbed6f38706660e2ae31e"
+      },
+      "contextSha256": "bb13296beddbd6d8a28091331f1496944b873b0ffa1683098a87c58bc08ff52f",
+      "customerVerifierSha256": "ee801e83a0ad62588ae825b30e9891e81ed917c616e3d6565a75b234719586ca"
+    },
+    {
+      "digest": "sha256:854eb1d13e247ed17ec6ac9e39a4faa6ed17a16f0b57a99f04dad293779bccc1",
+      "artifactSha256": "20cdebcdb492329316424bde7d17e81550d6f4138cc2a075c6242593bfed8916",
+      "created": "2026-12-22T11:06:05Z",
+      "payload": {
+        "app/release.pub": "a613ceeda4217fe8525954b5bfa02bfe9d3972c08fe2c613e52bf9446f66d244",
+        "app/runtime.mjs": "b7df4a2d0cd0f895da506168e1be211610461aacd5438a43d87c287e7aff5f36",
+        "opt/counterfact/bundle/engine-sealed.json": "ff647c7b70851fc52155fa760e708561fd690183d430e8153c2fefb580b5c66c",
+        "opt/counterfact/bundle/sealed.json": "f2eda6511313bb47f3f07f4f649ab3da7d977d89e8c4397b6ff83aa533574a95",
+        "opt/counterfact/relay/model-credential.enc": "7acd84061d5c1cf37b17b957fa1c419d4fe789896d8768c13d30a9aee5c6abc6",
+        "app/lock-root": "781cb3785cfa893d268ec4fbdda243e57bd95b7afdce98a47a89589ad5dcfa4f",
+        "nodejs/engine-bootstrap.mjs": "d41671e0c25237e6fcca216bb409cd1cea7baaa2bdbaab626b02d730f809014a",
+        "nodejs/engine-channel.node": "65e7c986870753ddb405f154c4f0cf094f6a55250f8f4fac2ddecdb7d5389830",
+        "app/engine-resources.json": "6f7217b1e2a0076f070acfe792a0b27ff2b5eab2b84fbed6f38706660e2ae31e"
+      },
+      "contextSha256": "bb13296beddbd6d8a28091331f1496944b873b0ffa1683098a87c58bc08ff52f",
+      "customerVerifierSha256": "ee801e83a0ad62588ae825b30e9891e81ed917c616e3d6565a75b234719586ca"
+    }
+  ]
+}

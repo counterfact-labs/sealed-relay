@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { callRefusalReason } from "@counterfact-labs/analysis-core/contracts/call-refusal";
 import { privateCarrier } from "./private-carrier";
 import { analysisRelease } from "./engine";
 import { executionRequest } from "@counterfact-labs/analysis-core/contracts/execution-request";
@@ -55,6 +56,7 @@ export const relayAnswer = z.discriminatedUnion("ok", [
   z.object({
     ok: z.literal(false),
     nonce: z.string().max(256),
+    refusalReason: callRefusalReason.optional(),
     code: z.enum(["bad_request", "unknown_template", "bundle_version", "reservation", "model_failed", "model_declined", "model_answer_invalid", "relay_frame_too_large", "leak_refused", "call_in_progress", "call_status", "busy"]),
   }).strict(),
 ]);

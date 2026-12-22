@@ -177,7 +177,8 @@ export function createRelayRuntime(options: HandleOptions) {
         const code = error instanceof ReservationError && error.reason === "refused" ? "call_authorization_refused" : "call_authorization_error";
         process.stderr.write(`${JSON.stringify({ code, routeId: call.route,
           templateId: request.template, answerFormatId: request.answerFormat })}\n`);
-        return refuse("reservation");
+        return { answer: { ok: false, nonce, code: "reservation",
+          ...(error instanceof ReservationError && error.refusalReason ? { refusalReason: error.refusalReason } : {}) } };
       }
       // Other clients can finish authorization while this call is waiting; recheck the global attempt ceiling.
       if (attempts.size >= globalTrackedLimit || quotaFull(owner, request.reservationId, key)) {

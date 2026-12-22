@@ -19753,6 +19753,9 @@ function stableStringify(value) {
   return JSON.stringify(stableClone(value));
 }
 
+// packages/core/src/contracts/call-refusal.ts
+var callRefusalReason = external_exports.enum(["budget", "policy", "free_cap"]);
+
 // transport/base64url.ts
 function decodeBase64url(value) {
   if (!/^[A-Za-z0-9_-]+$/.test(value)) throw new Error();
@@ -20668,7 +20671,9 @@ var readRefusal = external_exports.enum([
   "scan-limit",
   "tool-limit",
   "missing",
-  "unreadable"
+  "unreadable",
+  "over-budget",
+  "not-part-of-agent"
 ]);
 var proposalRejectionReason = external_exports.enum([...readRefusal.options, "coding-guide", "duplicate"]);
 var proposalCounts = external_exports.strictObject({
@@ -20685,6 +20690,7 @@ var publicReportSchema = external_exports.strictObject({
   proposalCounts: proposalCounts.optional(),
   refusedFiles: external_exports.array(external_exports.strictObject({ path: string5, reason: readRefusal })),
   architecture: projectArchitectureSchema.optional(),
+  limitReached: external_exports.literal(true).optional(),
   displayOrder: external_exports.strictObject({ defaultKeys: external_exports.array(external_exports.string().max(8192)).max(3), order: external_exports.array(count2).optional() }).optional()
 });
 
@@ -20759,6 +20765,7 @@ var ANALYSIS_SETTING_NAMES = Object.freeze([
   "CF_RAISED_READ_LIMITS",
   "CF_AUTO_SPLIT",
   "CF_CROSS_FOLDER_AGENTS",
+  "CF_ANALYSIS_LIMITS_PREVIOUS",
   "CF_MECHANICAL_CHECKS",
   "CF_MULTI_PASS",
   "CF_SPLIT_CHECK",
@@ -20853,11 +20860,12 @@ var ANALYSIS_SETTING_NAMES = Object.freeze([
   "CF_DEFINITION_PARTS",
   "CF_FINDING_NAME_GROUNDING",
   "CF_MODEL_DECLINED_MESSAGE",
-  "CF_MERGED_FINDING_WORDING"
+  "CF_MERGED_FINDING_WORDING",
+  "CF_CI_FILE_PICKING"
 ]);
 var engineSettingNames = ANALYSIS_SETTING_NAMES.filter((name2) => name2 !== "CF_ARCHIVE_LIMITS" && name2 !== "CF_RESULT_SAFETY_CHECK" && name2 !== "CF_LOCAL_COMMITTED_ONLY" && name2 !== "CF_LOCAL_BATCH_BLOBS" && name2 !== "CF_SECRET_PREFLIGHT" && name2 !== "CF_SECRET_TEST_SKIP" && name2 !== "CF_LOCAL_GITIGNORE_OUTPUT" && name2 !== "CF_LOCAL_ARCHITECTURE" && name2 !== "CF_COST_CURVE" && name2 !== "CF_FILE_SCOPE" && name2 !== "CF_SCOPE_CHOICES" && name2 !== "CF_LOCAL_IMPORT_RESOLUTION" && name2 !== "CF_PYTHON_SRC_IMPORTS" && name2 !== "CF_MULTI_ENTRY" && name2 !== "CF_RELAY_ANALYSIS" && name2 !== "CF_CHECK_FIX" && name2 !== "CF_WHAT_CHANGED" && name2 !== "CF_FINDING_DECLINE");
-var requestSettingNames = engineSettingNames.filter((name2) => name2 !== "CF_FIX_RULE_REUSE" && name2 !== "CF_CODE_SCAN_PRIORITY" && name2 !== "CF_RAISED_READ_LIMITS" && name2 !== "CF_AUTO_SPLIT" && name2 !== "CF_CROSS_FOLDER_AGENTS" && name2 !== "CF_FOLDER_PARTS" && name2 !== "CF_SKIPPED_FILES" && name2 !== "CF_PART_FILES" && name2 !== "CF_REQUEST_ESTIMATES" && name2 !== "CF_REQUEST_FRAME_BUDGET" && name2 !== "CF_IMPORT_OUTSIDE_LOADERS" && name2 !== "CF_SECRET_SCAN" && name2 !== "CF_RESPECT_GITIGNORE" && name2 !== "CF_AGENT_HIDDEN_DIRS" && name2 !== "CF_IMPORT_COVERAGE" && name2 !== "CF_IMPORT_FRAMEWORK_GRAPH" && name2 !== "CF_IMPORT_LEXICAL_FACTS" && name2 !== "CF_IMPORT_PROMPT_FIELDS" && name2 !== "CF_IMPORT_YAML_FLOW_LISTS" && name2 !== "CF_IMPORT_MANIFEST" && name2 !== "CF_IMPORT_SCOPED_SCAN" && name2 !== "CF_REFUSE_TOO_LARGE" && name2 !== "CF_IMPORT_SCOPES" && name2 !== "CF_IMPORT_AGENT_PAGES" && name2 !== "CF_IMPORT_INCLUDE_EXAMPLES" && name2 !== "CF_IMPORT_WEAK_CODE_FALLBACK" && name2 !== "CF_IMPORT_GUIDES_AS_PROMPT" && name2 !== "CF_CONFIGURATION_GUIDE_PROMPT" && name2 !== "CF_CHOOSE_AGENT" && name2 !== "CF_PROPOSAL_FILES" && name2 !== "CF_IMPORT_PROPOSAL" && name2 !== "CF_FINDING_AUDIENCE" && name2 !== "CF_MECHANICAL_CHECKS" && name2 !== "CF_COST_FINDINGS" && name2 !== "CF_NOT_ACTIVE_GROUP" && name2 !== "CF_FINDING_TOOL_RECALL" && name2 !== "CF_CODE_PROMPT_SENT" && name2 !== "CF_REPOSITORY_PROJECTS" && name2 !== "CF_MERGED_FINDING_WORDING" && name2 !== "CF_MODEL_DECLINED_MESSAGE" && name2 !== "CF_HISTORY_CONTEXT" && name2 !== "CF_DEFINITION_PARTS" && name2 !== "CF_FINDING_NAME_GROUNDING" && name2 !== "CF_SOURCE_NOTES_VALID" && name2 !== "CF_REPOSITORY_FILE_IDENTITY");
-var identitySettingNames = ANALYSIS_SETTING_NAMES.filter((name2) => name2 !== "CF_RELAY_ANALYSIS" && name2 !== "CF_SECRET_PREFLIGHT" && name2 !== "CF_SECRET_TEST_SKIP" && name2 !== "CF_PROPOSAL_FILES" && name2 !== "CF_COST_CURVE" && name2 !== "CF_REPOSITORY_PROJECTS" && name2 !== "CF_LOCAL_BATCH_BLOBS" && name2 !== "CF_MODEL_DECLINED_MESSAGE");
+var requestSettingNames = engineSettingNames.filter((name2) => name2 !== "CF_ANALYSIS_LIMITS_PREVIOUS" && name2 !== "CF_FIX_RULE_REUSE" && name2 !== "CF_CODE_SCAN_PRIORITY" && name2 !== "CF_RAISED_READ_LIMITS" && name2 !== "CF_AUTO_SPLIT" && name2 !== "CF_CROSS_FOLDER_AGENTS" && name2 !== "CF_FOLDER_PARTS" && name2 !== "CF_SKIPPED_FILES" && name2 !== "CF_PART_FILES" && name2 !== "CF_REQUEST_ESTIMATES" && name2 !== "CF_REQUEST_FRAME_BUDGET" && name2 !== "CF_IMPORT_OUTSIDE_LOADERS" && name2 !== "CF_SECRET_SCAN" && name2 !== "CF_RESPECT_GITIGNORE" && name2 !== "CF_AGENT_HIDDEN_DIRS" && name2 !== "CF_IMPORT_COVERAGE" && name2 !== "CF_IMPORT_FRAMEWORK_GRAPH" && name2 !== "CF_IMPORT_LEXICAL_FACTS" && name2 !== "CF_IMPORT_PROMPT_FIELDS" && name2 !== "CF_IMPORT_YAML_FLOW_LISTS" && name2 !== "CF_IMPORT_MANIFEST" && name2 !== "CF_IMPORT_SCOPED_SCAN" && name2 !== "CF_REFUSE_TOO_LARGE" && name2 !== "CF_IMPORT_SCOPES" && name2 !== "CF_IMPORT_AGENT_PAGES" && name2 !== "CF_IMPORT_INCLUDE_EXAMPLES" && name2 !== "CF_IMPORT_WEAK_CODE_FALLBACK" && name2 !== "CF_IMPORT_GUIDES_AS_PROMPT" && name2 !== "CF_CONFIGURATION_GUIDE_PROMPT" && name2 !== "CF_CHOOSE_AGENT" && name2 !== "CF_PROPOSAL_FILES" && name2 !== "CF_IMPORT_PROPOSAL" && name2 !== "CF_CI_FILE_PICKING" && name2 !== "CF_FINDING_AUDIENCE" && name2 !== "CF_MECHANICAL_CHECKS" && name2 !== "CF_COST_FINDINGS" && name2 !== "CF_NOT_ACTIVE_GROUP" && name2 !== "CF_FINDING_TOOL_RECALL" && name2 !== "CF_CODE_PROMPT_SENT" && name2 !== "CF_REPOSITORY_PROJECTS" && name2 !== "CF_MERGED_FINDING_WORDING" && name2 !== "CF_MODEL_DECLINED_MESSAGE" && name2 !== "CF_HISTORY_CONTEXT" && name2 !== "CF_DEFINITION_PARTS" && name2 !== "CF_FINDING_NAME_GROUNDING" && name2 !== "CF_SOURCE_NOTES_VALID" && name2 !== "CF_REPOSITORY_FILE_IDENTITY");
+var identitySettingNames = ANALYSIS_SETTING_NAMES.filter((name2) => name2 !== "CF_ANALYSIS_LIMITS_PREVIOUS" && name2 !== "CF_RELAY_ANALYSIS" && name2 !== "CF_SECRET_PREFLIGHT" && name2 !== "CF_SECRET_TEST_SKIP" && name2 !== "CF_PROPOSAL_FILES" && name2 !== "CF_COST_CURVE" && name2 !== "CF_REPOSITORY_PROJECTS" && name2 !== "CF_LOCAL_BATCH_BLOBS" && name2 !== "CF_MODEL_DECLINED_MESSAGE");
 var requestAnalysisSettings = external_exports.partialRecord(external_exports.enum(requestSettingNames), external_exports.string());
 var analysisSettings = external_exports.partialRecord(external_exports.enum(engineSettingNames), external_exports.string());
 var string6 = external_exports.string();
@@ -21110,6 +21118,7 @@ var relayAnswer = external_exports.discriminatedUnion("ok", [
   external_exports.object({
     ok: external_exports.literal(false),
     nonce: external_exports.string().max(256),
+    refusalReason: callRefusalReason.optional(),
     code: external_exports.enum(["bad_request", "unknown_template", "bundle_version", "reservation", "model_failed", "model_declined", "model_answer_invalid", "relay_frame_too_large", "leak_refused", "call_in_progress", "call_status", "busy"])
   }).strict()
 ]);

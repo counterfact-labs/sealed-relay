@@ -1,8 +1,8 @@
-# Reproduce relay 1.1.3
+# Reproduce relay 1.1.4
 
 The target OCI manifest digest is
-`sha256:118accaf64879512bbb98db75e5e7b7f7975fa8e4cda19c434b30254a58d0976`.
-The [trust page](releases/v1.1.3/TRUST.md) maps the proposed `v1.1.3` source tag
+`sha256:854eb1d13e247ed17ec6ac9e39a4faa6ed17a16f0b57a99f04dad293779bccc1`.
+The [trust page](releases/v1.1.4/TRUST.md) maps the proposed `v1.1.4` source tag
 to this digest. This preparation creates no tag and publishes no remote changes.
 See [REPORT.md](REPORT.md) for the local result and its limits.
 
@@ -14,9 +14,9 @@ refuses Git metadata and any other additional files. Run with Node **24.21.0**
 and npm **11.19.0**:
 
 ```bash
-mkdir /tmp/relay-113-source
-git archive HEAD | tar -x -C /tmp/relay-113-source
-cd /tmp/relay-113-source
+mkdir /tmp/relay-114-source
+git archive HEAD | tar -x -C /tmp/relay-114-source
+cd /tmp/relay-114-source
 sha256sum --strict -c SHA256SUMS
 node --test tools/reproduce.test.ts
 node --test tools/reproduce-paths.test.ts tools/native-compiler.test.ts
@@ -32,31 +32,31 @@ was needed for this release.
 Then run the runtime check:
 
 ```bash
-node tools/reproduce.mjs --runtime-only /tmp/relay-113-runtime-check
+node tools/reproduce.mjs --runtime-only /tmp/relay-114-runtime-check
 ```
 
 ## Complete image
 
-The exact encrypted inputs are published beside the [release page](releases/v1.1.3/TRUST.md):
+The exact encrypted inputs are published beside the [release page](releases/v1.1.4/TRUST.md):
 `sealed.json`, `engine-sealed.json`, and `model-credential.enc`.
 Their image file hashes, decoded credential ciphertext hash, public verification
 key, ordered base diff IDs, payload hashes, context hash, OCI manifest digest,
 and toolchain/compiler pins are in `reproduction.json.image`.
-The [input provenance](releases/v1.1.3/INPUTS.md) explains their sources.
+The [input provenance](releases/v1.1.4/INPUTS.md) explains their sources.
 
 ### Reproducer-owned paths
 
 Create a local JSON file **outside the clean snapshot**, for example
-`/tmp/relay-113-paths.json`:
+`/tmp/relay-114-paths.json`:
 
 ```json
 {
-  "workloadTrust": "/tmp/relay-113-evidence/workload-trust.json",
-  "trustValues": "/tmp/relay-113-evidence/trust-values.json",
-  "cloudConfig": "/tmp/relay-113-evidence/cloud-config.yaml",
-  "startup": "/tmp/relay-113-evidence/startup.sh",
-  "credential": "/tmp/relay-113-evidence/credential.json",
-  "imageSigningPublicKey": "/tmp/relay-113-evidence/image-signing.pub",
+  "workloadTrust": "/tmp/relay-114-evidence/workload-trust.json",
+  "trustValues": "/tmp/relay-114-evidence/trust-values.json",
+  "cloudConfig": "/tmp/relay-114-evidence/cloud-config.yaml",
+  "startup": "/tmp/relay-114-evidence/startup.sh",
+  "credential": "/tmp/relay-114-evidence/credential.json",
+  "imageSigningPublicKey": "/tmp/relay-114-evidence/image-signing.pub",
   "nativeCompilerRoot": "/home/user/tmp/nc-7FDRlI"
 }
 ```
@@ -74,8 +74,8 @@ before dependency installation or output creation.
 Run:
 
 ```bash
-node tools/reproduce.mjs releases/v1.1.3 /tmp/relay-113-image-check \
-  --local-paths /tmp/relay-113-paths.json
+node tools/reproduce.mjs releases/v1.1.4 /tmp/relay-114-image-check \
+  --local-paths /tmp/relay-114-paths.json
 ```
 
 The original private release configuration is no longer required. The helper
@@ -136,9 +136,9 @@ the reproducer's machine):
 
 ```bash
 mapfile -t compiler_packages < <(sed '/^#/d; /^$/d' tools/native-compiler-packages.txt)
-mkdir /tmp/relay-113-debs
+mkdir /tmp/relay-114-debs
 (
-  cd /tmp/relay-113-debs
+  cd /tmp/relay-114-debs
   apt-get download "${compiler_packages[@]}"
 )
 sudo apt-get install --no-install-recommends --allow-downgrades "${compiler_packages[@]}"
@@ -159,8 +159,8 @@ With Python 3 and `readelf` available, assemble a **new** directory:
 
 ```bash
 python3 tools/native-compiler.py prepare \
-  /path/to/node-v24.21.0-linux-x64/include/node /tmp/relay-113-compiler-candidate
-python3 tools/native-compiler.py check /tmp/relay-113-compiler-candidate
+  /path/to/node-v24.21.0-linux-x64/include/node /tmp/relay-114-compiler-candidate
+python3 tools/native-compiler.py check /tmp/relay-114-compiler-candidate
 ```
 
 The preparation tool copies the five executables, GCC/static libc inputs, loader

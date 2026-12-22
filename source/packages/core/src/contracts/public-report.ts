@@ -88,7 +88,7 @@ function projectKnowledge({ path, startLine, endLine }: { path?: string; startLi
 
 // Only final user results cross this boundary. New internal fields are private by default.
 export function projectPublicReport(report: ReportInput, refusedFiles: readonly SkippedFile[]): PublicReport {
-  return { repoKey: report.repoKey, findings: report.findings.map(finding => ({ ...projectPublicFinding(finding), ...projectWording(finding),
+  return { repoKey: report.repoKey, ...(report.limitReached ? { limitReached: true as const } : {}), findings: report.findings.map(finding => ({ ...projectPublicFinding(finding), ...projectWording(finding),
     ...(finding.audience === undefined ? {} : { audience: finding.audience }) })),
     structures: report.structures.map(projectStructure), warnings: report.warnings.slice(),
     ...(report.proposalCounts ? { proposalCounts: { fromProposal: report.proposalCounts.fromProposal,

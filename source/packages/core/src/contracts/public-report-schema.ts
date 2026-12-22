@@ -35,10 +35,12 @@ export const projectArchitectureSchema = z.unknown().refine(value => {
 }).pipe(architecture);
 export type ProjectArchitecture = z.infer<typeof projectArchitectureSchema>;
 
+export const SPENDING_LIMIT_NOTICE = "Some checks were skipped to keep this analysis within its spending limit.";
+
 export type Wording = { headline?: string; ifLeft?: string };
 export type PublicStructure = CleanStructure & Wording;
-export type ReportInput = { repoKey: string; findings: readonly PublicFinding[]; structures: readonly PublicStructure[]; warnings: readonly string[]; proposalCounts?: ProposalCounts };
-export type PublicReport = { repoKey: string; findings: PublicFinding[]; structures: PublicStructure[]; warnings: string[]; refusedFiles: SkippedFile[]; proposalCounts?: ProposalCounts; architecture?: ProjectArchitecture; displayOrder?: { defaultKeys: string[]; order?: number[] } };
+export type ReportInput = { repoKey: string; findings: readonly PublicFinding[]; structures: readonly PublicStructure[]; warnings: readonly string[]; limitReached?: true; proposalCounts?: ProposalCounts };
+export type PublicReport = { repoKey: string; findings: PublicFinding[]; structures: PublicStructure[]; warnings: string[]; limitReached?: true; refusedFiles: SkippedFile[]; proposalCounts?: ProposalCounts; architecture?: ProjectArchitecture; displayOrder?: { defaultKeys: string[]; order?: number[] } };
 
 // Public schemas check data shape only. Evidence, quality and membership remain engine decisions.
 const string = z.string();
@@ -82,11 +84,11 @@ const structureDelta = z.strictObject({
 export const publicStructure = z.strictObject({ repo: string, children: z.array(z.strictObject({ ref: string, how: string })),
   sourceHashes: z.record(string, string), body: structureBody, delta: structureDelta, ...wording }) satisfies z.ZodType<PublicStructure>;
 export const readRefusal = z.enum(["secret", "secret-content", "hidden", "excluded", "wrong-type", "too-large", "empty", "out-of-scope",
-  "allowance", "total", "scan-limit", "tool-limit", "missing", "unreadable"]);
+  "allowance", "total", "scan-limit", "tool-limit", "missing", "unreadable", "over-budget", "not-part-of-agent"]);
 export const proposalRejectionReason = z.enum([...readRefusal.options, "coding-guide", "duplicate"]);
 const proposalCounts = z.strictObject({ fromProposal: count, fromRulesOnly: count, rejected: count,
   rejectedByReason: z.partialRecord(proposalRejectionReason, count) }) satisfies z.ZodType<ProposalCounts>;
 export const publicReportSchema = z.strictObject({ repoKey: string, findings: z.array(publicFinding), structures: z.array(publicStructure),
   warnings: z.array(string), proposalCounts: proposalCounts.optional(), refusedFiles: z.array(z.strictObject({ path: string, reason: readRefusal })),
-  architecture: projectArchitectureSchema.optional(),
+  architecture: projectArchitectureSchema.optional(), limitReached: z.literal(true).optional(),
   displayOrder: z.strictObject({ defaultKeys: z.array(z.string().max(8192)).max(3), order: z.array(count).optional() }).optional() }) satisfies z.ZodType<PublicReport>;

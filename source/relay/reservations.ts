@@ -1,3 +1,4 @@
+import type { CallRefusalReason } from "@counterfact-labs/analysis-core/contracts/call-refusal";
 import { createHash } from "node:crypto";
 import { stableStringify } from "@counterfact-labs/analysis-core/llm/stable-json";
 import { billingEndpointFor, compiledBillingEndpoint } from "./production-config";
@@ -17,7 +18,7 @@ export type Reservations = {
   reportDelivery(input: DeliveryReport): Promise<DeliveryReceipt>;
 };
 export class ReservationError extends Error {
-  constructor(readonly reason: "refused" | "unavailable" = "unavailable") { super("Reservation service unavailable"); this.name = "ReservationError"; }
+  constructor(readonly reason: "refused" | "unavailable" = "unavailable", readonly refusalReason?: CallRefusalReason) { super("Reservation service unavailable"); this.name = "ReservationError"; }
 }
 
 /** Inject the fixed-destination transport and the workload's billing-audience evidence issuer. */

@@ -1,5 +1,6 @@
 import { fileAnalysisPlanSchema } from "./analysis-planning";
 import { z } from "zod";
+import { callRefusalReason } from "./call-refusal";
 import { costCurveCommandSchema, costCurveAnswerSchema, type CostCurveCommand, type CostCurveAnswer } from "./cost-curve";
 import type { Duplex } from "node:stream";
 import type { CoreSettings } from "../settings";
@@ -89,7 +90,7 @@ export function engineProcessSchemas<I extends z.ZodType, A extends z.ZodType>(o
     z.strictObject({ type: z.literal("reply"), requestId, operation: z.literal("clock"), elapsedMs: z.number().nonnegative().finite() }),
   ]);
   const refused = z.strictObject({ type: z.literal("refused"), requestId,
-    operation: z.enum(["prepare", "run", "list", "read", "model", "clock"]), code: analysisFailureCode });
+    operation: z.enum(["prepare", "run", "list", "read", "model", "clock"]), code: analysisFailureCode, refusalReason: callRefusalReason.optional() });
   const hostRefused = refused.refine(value => value.operation !== "prepare" && value.operation !== "run");
   const childRefused = refused.refine(value => value.operation === "prepare" || value.operation === "run");
   const toChild = processFrame(z.union([loadBegin, loadChunk, loadEnd, prepare, run, reply, hostRefused, listChunk, readChunk, modelChunk]));

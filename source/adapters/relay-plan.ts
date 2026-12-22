@@ -13,6 +13,15 @@ export function prepareRelayPlanFromCalls({ bundle, relayVersion, calls }: PlanI
   checkPlannedCallsAgainstBundle(bundle, calls);
   return relayPlanSchema.parse({ bundleVersion: bundle.version,
     bundleHash: bundleContentHash(bundle.sealed), relayVersion,
+    ...(supportsRunBudget(relayVersion) ? { runBudgetProtocol: 1 } : {}),
     calls: calls.map(({ routeId, model, calls, maxInputBytes, maxInputTokens, maxOutputTokens }) =>
       ({ routeId, model, calls, maxInputBytes, maxInputTokens, maxOutputTokens })) });
+}
+
+function supportsRunBudget(relayVersion: string): boolean {
+  // A suffixed build (rc, capture, dev) carries its base version's engine; names without a version are current builds.
+  const version = /^relay-(\d+)\.(\d+)\.(\d+)(?:[-+].*)?$/.exec(relayVersion);
+  if (!version) return true;
+  const [major, minor, patch] = version.slice(1).map(Number);
+  return major > 1 || major === 1 && (minor > 1 || minor === 1 && patch >= 4);
 }

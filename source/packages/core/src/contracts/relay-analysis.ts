@@ -11,14 +11,14 @@ import type { boundedChunkSchemas } from "./bounded-chunks";
 import { checkFixFindingSchema, checkFixVerdictSchema } from "../analysis/check-fix/types";
 import { resultWithinLimits } from "./analysis-result-limits";
 export { analysisResultLimitFields } from "./analysis-result-limits";
-export { publicFinding, publicStructure, publicReportSchema } from "./public-report-schema";
+export { SPENDING_LIMIT_NOTICE, publicFinding, publicStructure, publicReportSchema } from "./public-report-schema";
 export type { PublicFinding, PublicStructure, PublicReport } from "./public-report-schema";
 export { projectPublicFinding, projectPublicReport, unredactedAnswer } from "./public-report";
 
 // Saved runs include placement; model envelopes contain only analysis choices. Connection data has a different owner.
 export const ANALYSIS_SETTING_NAMES = Object.freeze([
   "CF_SKIPPED_FILES", "CF_REQUEST_ESTIMATES", "CF_ARCHIVE_LIMITS", "CF_REQUEST_FRAME_BUDGET", "CF_HISTORY_CONTEXT",
-  "CF_RAISED_READ_LIMITS", "CF_AUTO_SPLIT", "CF_CROSS_FOLDER_AGENTS",
+  "CF_RAISED_READ_LIMITS", "CF_AUTO_SPLIT", "CF_CROSS_FOLDER_AGENTS", "CF_ANALYSIS_LIMITS_PREVIOUS",
   "CF_MECHANICAL_CHECKS", "CF_MULTI_PASS", "CF_SPLIT_CHECK", "CF_FINDING_CHECK", "CF_SOURCE_NOTES", "CF_SOURCE_NOTES_VALID", "CF_PARALLEL_PASSES", "CF_PASS_CONCURRENCY",
   "CF_PARALLEL_SCOPE_CHECK", "CF_FINDING_QUALITY", "CF_FINDING_FULL_CONTEXT", "CF_FINDING_PRECISION_RULES", "CF_PROMPT_AGREE",
   "CF_FINDING_SECOND_OPINION", "CF_FINDING_RANKING", "CF_FINDING_SEMANTIC_MATCHING", "CF_FINDING_CODE_INPUTS", "CF_FINDING_TOOL_RECALL",
@@ -31,7 +31,7 @@ export const ANALYSIS_SETTING_NAMES = Object.freeze([
   "CF_IMPORT_GUIDES_AS_PROMPT", "CF_CONFIGURATION_GUIDE_PROMPT", "CF_CHOOSE_AGENT", "CF_IMPORT_PROPOSAL", "CF_PROPOSAL_FILES", "CF_LOCAL_COMMITTED_ONLY", "CF_LOCAL_BATCH_BLOBS", "CF_SECRET_PREFLIGHT", "CF_SECRET_TEST_SKIP", "CF_LOCAL_GITIGNORE_OUTPUT", "CF_LOCAL_ARCHITECTURE",
   "CF_REFUSE_TOO_LARGE", "CF_COST_FINDINGS", "CF_COST_CURVE", "CF_FINDING_AUDIENCE", "CF_NOT_ACTIVE_GROUP", "CF_IMPORT_LAYOUTS", "CF_DISCOVERY_SKILLS", "CF_IMPORT_CALLS", "CF_PROMPT_CACHE", "CF_MODEL_READER", "CF_LEGACY_TOOL_LISTS", "CF_RESULT_SAFETY_CHECK", "CF_RELAY_ANALYSIS",
   "CF_CHECK_FIX", "CF_WHAT_CHANGED", "CF_FINDING_DECLINE", "CF_REPOSITORY_PROJECTS", "CF_REPOSITORY_FILE_IDENTITY",
-  "CF_DEFINITION_PARTS", "CF_FINDING_NAME_GROUNDING", "CF_MODEL_DECLINED_MESSAGE", "CF_MERGED_FINDING_WORDING",
+  "CF_DEFINITION_PARTS", "CF_FINDING_NAME_GROUNDING", "CF_MODEL_DECLINED_MESSAGE", "CF_MERGED_FINDING_WORDING", "CF_CI_FILE_PICKING",
 ] as const);
 
 // Upload checks and local output choices run only in the CLI.
@@ -43,15 +43,15 @@ const engineSettingNames = ANALYSIS_SETTING_NAMES.filter(name => name !== "CF_AR
   && name !== "CF_FILE_SCOPE" && name !== "CF_SCOPE_CHOICES" && name !== "CF_LOCAL_IMPORT_RESOLUTION" && name !== "CF_PYTHON_SRC_IMPORTS" && name !== "CF_MULTI_ENTRY" && name !== "CF_RELAY_ANALYSIS"
   && name !== "CF_CHECK_FIX" && name !== "CF_WHAT_CHANGED" && name !== "CF_FINDING_DECLINE");
 // Preparation settings cross the session, while model requests keep their existing vocabulary.
-const requestSettingNames = engineSettingNames.filter(name => name !== "CF_FIX_RULE_REUSE" && name !== "CF_CODE_SCAN_PRIORITY" && name !== "CF_RAISED_READ_LIMITS" && name !== "CF_AUTO_SPLIT" && name !== "CF_CROSS_FOLDER_AGENTS"
+const requestSettingNames = engineSettingNames.filter(name => name !== "CF_ANALYSIS_LIMITS_PREVIOUS" && name !== "CF_FIX_RULE_REUSE" && name !== "CF_CODE_SCAN_PRIORITY" && name !== "CF_RAISED_READ_LIMITS" && name !== "CF_AUTO_SPLIT" && name !== "CF_CROSS_FOLDER_AGENTS"
   && name !== "CF_FOLDER_PARTS" && name !== "CF_SKIPPED_FILES" && name !== "CF_PART_FILES" && name !== "CF_REQUEST_ESTIMATES" && name !== "CF_REQUEST_FRAME_BUDGET" && name !== "CF_IMPORT_OUTSIDE_LOADERS" && name !== "CF_SECRET_SCAN" && name !== "CF_RESPECT_GITIGNORE" && name !== "CF_AGENT_HIDDEN_DIRS" &&
   name !== "CF_IMPORT_COVERAGE" && name !== "CF_IMPORT_FRAMEWORK_GRAPH" && name !== "CF_IMPORT_LEXICAL_FACTS" && name !== "CF_IMPORT_PROMPT_FIELDS" && name !== "CF_IMPORT_YAML_FLOW_LISTS" && name !== "CF_IMPORT_MANIFEST" && name !== "CF_IMPORT_SCOPED_SCAN" &&
   name !== "CF_REFUSE_TOO_LARGE" && name !== "CF_IMPORT_SCOPES" && name !== "CF_IMPORT_AGENT_PAGES" && name !== "CF_IMPORT_INCLUDE_EXAMPLES" && name !== "CF_IMPORT_WEAK_CODE_FALLBACK" && name !== "CF_IMPORT_GUIDES_AS_PROMPT" && name !== "CF_CONFIGURATION_GUIDE_PROMPT" && name !== "CF_CHOOSE_AGENT"
-  && name !== "CF_PROPOSAL_FILES" && name !== "CF_IMPORT_PROPOSAL" && name !== "CF_FINDING_AUDIENCE" && name !== "CF_MECHANICAL_CHECKS" && name !== "CF_COST_FINDINGS" && name !== "CF_NOT_ACTIVE_GROUP" && name !== "CF_FINDING_TOOL_RECALL" && name !== "CF_CODE_PROMPT_SENT" && name !== "CF_REPOSITORY_PROJECTS"
+  && name !== "CF_PROPOSAL_FILES" && name !== "CF_IMPORT_PROPOSAL" && name !== "CF_CI_FILE_PICKING" && name !== "CF_FINDING_AUDIENCE" && name !== "CF_MECHANICAL_CHECKS" && name !== "CF_COST_FINDINGS" && name !== "CF_NOT_ACTIVE_GROUP" && name !== "CF_FINDING_TOOL_RECALL" && name !== "CF_CODE_PROMPT_SENT" && name !== "CF_REPOSITORY_PROJECTS"
   && name !== "CF_MERGED_FINDING_WORDING" && name !== "CF_MODEL_DECLINED_MESSAGE" && name !== "CF_HISTORY_CONTEXT" && name !== "CF_DEFINITION_PARTS" && name !== "CF_FINDING_NAME_GROUNDING" && name !== "CF_SOURCE_NOTES_VALID" && name !== "CF_REPOSITORY_FILE_IDENTITY");
 
 // Placement and cost experiments never change the identity of a chosen scope or import page.
-const identitySettingNames = ANALYSIS_SETTING_NAMES.filter(name => name !== "CF_RELAY_ANALYSIS" && name !== "CF_SECRET_PREFLIGHT" && name !== "CF_SECRET_TEST_SKIP" && name !== "CF_PROPOSAL_FILES" && name !== "CF_COST_CURVE" && name !== "CF_REPOSITORY_PROJECTS" && name !== "CF_LOCAL_BATCH_BLOBS" && name !== "CF_MODEL_DECLINED_MESSAGE");
+const identitySettingNames = ANALYSIS_SETTING_NAMES.filter(name => name !== "CF_ANALYSIS_LIMITS_PREVIOUS" && name !== "CF_RELAY_ANALYSIS" && name !== "CF_SECRET_PREFLIGHT" && name !== "CF_SECRET_TEST_SKIP" && name !== "CF_PROPOSAL_FILES" && name !== "CF_COST_CURVE" && name !== "CF_REPOSITORY_PROJECTS" && name !== "CF_LOCAL_BATCH_BLOBS" && name !== "CF_MODEL_DECLINED_MESSAGE");
 
 export function filterAnalysisSettings(env: CoreSettings, scope: "request" | "saved" | "engine" | "identity" = "request"): CoreSettings {
   const names = scope === "saved" ? ANALYSIS_SETTING_NAMES : scope === "identity" ? identitySettingNames : scope === "engine" ? engineSettingNames : requestSettingNames;
