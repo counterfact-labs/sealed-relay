@@ -9,7 +9,7 @@ import { createProductionAnalysis } from "./production-analysis";
 import type { EngineReadyNative } from "./engine-native-readiness";
 
 // Reviewed production-release.ts supplies public pins, never environment settings.
-export const productionConfig = Object.freeze({ ...withProductionStartupConfig(productionRelease) });
+export const productionConfig = Object.freeze(withProductionStartupConfig(productionRelease));
 export type ProductionDependencies = StartupDependencies & {
   createRuntime?(input: ProductionRuntimeInput): Promise<Runtime>;
   loadEngine?: typeof loadProductionEngine;
@@ -29,13 +29,14 @@ export function createProductionStartup(inputConfig: ProductionConfig, dependenc
     async createRuntime(input, engine, lifecycle) {
       if (dependencies.createRuntime) return dependencies.createRuntime({ ...input, engine });
       const host = await createProductionEngineHost({ engine, registry: input.registry,
-        pin: validateProductionEngine(inputConfig.engine), onUnhealthy: lifecycle.markUnhealthy }, dependencies.engineNative, dependencies.readFile);
+        pin: validateProductionEngine(inputConfig.engine), onUnhealthy: lifecycle.markUnhealthy,
+        ...(inputConfig.stagingNativeAcceptance ? { stagingNativeAcceptance: true, stagingNativePolicySha256: inputConfig.stagingNativePolicySha256 } : {}) }, dependencies.engineNative, dependencies.readFile);
       let runtime: Awaited<ReturnType<typeof createProductionRuntime>> | undefined;
       try {
         runtime = await createProductionRuntime({ ...input, engine, engineHost: host.options });
         const analysis = createProductionAnalysis({ registry: input.registry, pin: validateProductionEngine(inputConfig.engine),
           relayVersion: inputConfig.relayVersion, runtime, checkReady: host.checkReady });
-        return { ...runtime, analysis,
+        return { ...runtime, analysis, ...(host.stagingAcceptance ? { stagingAcceptance: host.stagingAcceptance } : {}),
           async checkPolicy() { host.checkReady(); await runtime!.checkPolicy(); host.checkReady(); },
           async close() { try { await runtime!.close(); } finally { await host.close(); } },
         };

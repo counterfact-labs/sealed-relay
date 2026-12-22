@@ -23,7 +23,7 @@ export function classifyStsRefusal(httpStatus: number, body: string): StsRefusal
   return "other";
 }
 
-export function exchangeWithCurl(run: Tool, audience: string, subjectToken: string): { status: number; refusal: StsRefusal } {
+function privateExchange(run: Tool, audience: string, subjectToken: string): { status: number; body: string } {
   try {
     const response = run("curl", ["--disable", "--silent", "--show-error", "--proto", "=https", "--tlsv1.2", "--max-time", "30",
       "--request", "POST", "--header", "Content-Type: application/json", "--data-binary", "@-", "--write-out", "\n%{http_code}",
@@ -32,6 +32,25 @@ export function exchangeWithCurl(run: Tool, audience: string, subjectToken: stri
     const trailer = /\n([1-5][0-9]{2})$/.exec(response);
     if (!trailer) throw new Error();
     const status = Number(trailer[1]);
-    return { status, refusal: classifyStsRefusal(status, response.slice(0, trailer.index)) };
+    return { status, body: response.slice(0, trailer.index) };
   } catch { throw new Error("STS exchange failed"); }
+}
+
+export function exchangeWithCurl(run: Tool, audience: string, subjectToken: string): { status: number; refusal: StsRefusal } {
+  const { status, body } = privateExchange(run, audience, subjectToken);
+  return { status, refusal: classifyStsRefusal(status, body) };
+}
+
+/** Both outcomes authenticate Google's signature; the private access token never escapes. */
+export function authenticateOidcWithCurl(run: Tool, audience: string, subjectToken: string): {
+  authenticated: true; outcome: "accepted" | "attribute-condition";
+} {
+  try {
+    const { status, body } = privateExchange(run, audience, subjectToken);
+    if (classifyStsRefusal(status, body) === "attribute-condition") return { authenticated: true, outcome: "attribute-condition" };
+    const value = JSON.parse(body);
+    if (status !== 200 || !value || Array.isArray(value) || typeof value.access_token !== "string" || !value.access_token.length ||
+      value.token_type !== "Bearer" || !Number.isSafeInteger(value.expires_in) || value.expires_in <= 0 || "error" in value) throw new Error();
+    return { authenticated: true, outcome: "accepted" };
+  } catch { throw new Error("OIDC authentication failed"); }
 }

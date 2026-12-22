@@ -46,19 +46,18 @@ export const SCOPE_CHOICE_INSTRUCTION = "Choose a scope, then run the analysis a
 export const INCOMPLETE_IMPORTS_MESSAGE = "Some imports could not be resolved. This analysis covers only the files listed below.";
 export const IMPORT_DISCOVERY_LIMIT_MESSAGE = "Counterfact reached the import discovery limit. The list of imports is incomplete.";
 export const SELECTED_FILES_PROGRESS = "Reading the selected files and running analysis.\n";
-export const SELECTED_PATH_FAILURE = "Analysis could not finish. Check the selected path, provider key and connection.";
-export function progressLine(selection: { kind: "file" | "folder" } | undefined, surface: "source" | "terminal" = "source"): string {
+export const SELECTED_PATH_FAILURE = "The analysis could not finish. Check that the selected file is readable and your internet connection works, then try again.";
+export function progressLine(selection: { kind: "file" | "folder" } | undefined): string {
   return selection?.kind === "file" ? SELECTED_FILES_PROGRESS
-    : surface === "terminal" ? "Analyzing the agent…" : "Reading the folder and running analysis.\n";
+    : "Reading the folder and running analysis.\n";
 }
 export function failureLine(selection?: { kind: "file" | "folder" }): string {
-  return selection?.kind === "file" ? SELECTED_PATH_FAILURE : "Analysis could not finish. Check the folder, provider key and connection.";
+  return selection?.kind === "file" ? SELECTED_PATH_FAILURE : "The analysis could not finish. Check that the folder is readable and your internet connection works, then try again.";
 }
 export function selectionCoverageDescription(entry: string, count: number): string {
   return `This analysis covers ${entry} and ${count} selected ${countForm(count, "import")}. Other imports were left out.`;
 }
 export const SCOPE_RETRY_TEMPLATE = "Run again: {command}";
-export const FILE_SCOPE_PUBLIC_USAGE = "Usage: counterfact-labs analyze [path] [--proposal <json-file>] [--scope <json-file>]\n       counterfact-labs finding <id>\n       counterfact-labs balance | login | logout | mcp\n";
 export const FILE_SCOPE_SOURCE_USAGE = "Usage: npx tsx cli/check.ts <path> [--output <directory>] [--scope <json-file>]\n";
 
 export function scopeChoiceWording(choice: ProvenScopeChoice, fits: boolean | "unknown") {

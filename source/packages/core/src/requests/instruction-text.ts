@@ -11,7 +11,7 @@ export function createInstructionText({ templates, descriptions }: InstructionDa
 
   function description(name: string, inputs: TemplateInputs = {}): string {
     if (!Object.hasOwn(descriptions, name)) throw new Error(`Unknown description: ${name}`);
-    return render(descriptions[name], inputs);
+    return render(descriptions[name], { mergedFindingWording: false, ...inputs });
   }
 
   // Hash the trusted source with includes expanded, before inserting any run's data.

@@ -44,8 +44,12 @@ jobs:
           # Exact reviewed bundle bytes and dependency audit locations.
           # Any verifier or dependency change requires a fresh review.
           # The v1.1.1 trust page publishes the same reviewed bytes beside its policy.
-          reviewed_bundles = {path for path in ("tools/customer-verify.mjs", "releases/v1.1.1/customer-verify.mjs")
-              if Path(path).is_file() and hashlib.sha256(Path(path).read_bytes()).hexdigest() == "8ee12fd126ac8635264234299cb3024e5a81b71ac9391cc08617f048557d9600"}
+          # The v1.1.2, v1.1.3 and v1.1.4 bundles (tools/ now carries v1.1.4) keep lines 1-19400, which hold every
+          # audited span below, byte-identical to the reviewed v1.1.1 bundle except one renamed node:crypto import.
+          reviewed_bundle_hashes = {"8ee12fd126ac8635264234299cb3024e5a81b71ac9391cc08617f048557d9600", "0c39a5d39f8cbb96c8626e9ea8c2bd23f0042a84cc9097e6d8c20716c4e3e4ec", "3fb725fcbdc72894c400dbe8203f2ad987f4f90312e2cc5e30b376a20158dfe6", "ee801e83a0ad62588ae825b30e9891e81ed917c616e3d6565a75b234719586ca"}
+          reviewed_bundles = {path for path in ("tools/customer-verify.mjs", "releases/v1.1.1/customer-verify.mjs",
+              "releases/v1.1.2/customer-verify.mjs", "releases/v1.1.3/customer-verify.mjs", "releases/v1.1.4/customer-verify.mjs")
+              if Path(path).is_file() and hashlib.sha256(Path(path).read_bytes()).hexdigest() in reviewed_bundle_hashes}
           dependency_audit_spans = {(2004, 10, 2004, 50), (2012, 10, 2012, 122), (2031, 10, 2031, 117), (2046, 10, 2046, 35), (2055, 10, 2055, 45), (2063, 10, 2063, 56), (2068, 10, 2068, 34), (2080, 10, 2080, 64), (2083, 10, 2083, 50), (2456, 19, 2456, 118), (2474, 19, 2474, 62), (2492, 19, 2492, 62), (3787, 14, 3787, 86), (4485, 12, 4485, 133), (4507, 12, 4507, 172), (4575, 22, 4575, 70), (4603, 22, 4603, 74), (19233, 43, 19233, 69), (19286, 46, 19286, 65), (19307, 51, 19307, 64)}
           remaining = []
           for finding in report["results"]:

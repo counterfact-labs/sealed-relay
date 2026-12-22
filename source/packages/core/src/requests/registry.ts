@@ -22,7 +22,7 @@ export class InputBudgetError extends Error {
 export function createRequestRegistry(text: InstructionText) {
   const { templates, descriptions } = text;
   const { withDescriptions } = createSchemaDescriptions(text);
-  const formats = answerFormats(withDescriptions, text.description);
+  const formats = answerFormats(withDescriptions);
 
   // Registrations supply wording and project the shared policy's cache boundaries.
   function registrations(): Record<string, RequestTemplate> {
@@ -47,7 +47,6 @@ export function createRequestRegistry(text: InstructionText) {
       "check-findings-precision-v1": { ...check, system: templates["check-findings-precision-v1"] },
       "second-opinion": { ...check, system: templates["opinion-system"] },
       "explain-sources": { prompt: templates["source-evidence"], system: templates["explain-sources"] },
-      "finding-headlines": { system: templates["finding-headlines"], prompt: "{{data}}" },
       "check-fix": { prompt: templates["check-fix"], renderedByteBudget: CHECK_FIX_LIMITS.maxInputBytes },
     });
     return Object.fromEntries(Object.entries(registered).map(([template, registration]) => [template, {
@@ -101,7 +100,7 @@ export function buildAnalysisCall(request: ExecutionRequest, registry: RequestRe
   const parsed = executionRequest.parse({ template: request.template, inputs: request.inputs,
     answerFormat: request.answerFormat, model: request.model, ...(request.limits ? { limits: request.limits } : {}) });
   const { data, settings, maxInputBytes } = parsed.inputs;
-  const selectedSettings = { ...settings, CF_FINDING_TOOL_RECALL: data.findingToolRecallEnabled === true ? "1" : "0",
+  const selectedSettings = { ...settings, CF_MERGED_FINDING_WORDING: data.mergedFindingWordingEnabled === false ? "0" : "1", CF_FINDING_TOOL_RECALL: data.findingToolRecallEnabled === true ? "1" : "0",
     CF_DEFINITION_PARTS: data.definitionPartsEnabled === true ? "1" : "0", CF_FINDING_NAME_GROUNDING: data.nameGroundingEnabled === true ? "1" : "0" };
   // The execution envelope already chose its format before relay authorization.
   const call = buildRequest(prepareAnalysisRequest({ ...parsed, inputs: data as Record<string, unknown> }, registry, selectedSettings), registry);

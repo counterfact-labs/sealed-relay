@@ -46,13 +46,13 @@ export function deserialiseRegistry(bytes: Uint8Array): InstructionRegistry {
     const text = createInstructionText({
       templates: payload.includes, descriptions: payload.descriptions,
     });
-    const formats = answerFormats(undefined, name => Object.hasOwn(payload.descriptions, name) ? text.description(name) : undefined);
+    const formats = answerFormats();
     const { withDescriptions } = createSchemaDescriptions(text);
     return { ...payload, answerFormats: Object.fromEntries(Object.entries(payload.answerFormats).map(([name, schema]) => {
       let format: z.ZodType | undefined;
       if (Object.hasOwn(formats, name)) {
         // Decrypted wording hydrates the same enumeration used by the source registry.
-        format = withDescriptions(formats[name as keyof typeof formats]);
+        format = withDescriptions(formats[name as keyof typeof formats], name);
         if (JSON.stringify(z.toJSONSchema(format, { reused: "ref" })) !== schema.source) throw new Error();
       }
       return [name, restoreFormat(schema, format)];

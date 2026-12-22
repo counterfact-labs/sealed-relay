@@ -21,6 +21,15 @@ export function assertProductionTrustConfigured(value: unknown): asserts value i
 export type VerifiedProductionAttestation = { iss: string; imageDigest: string; iat: number; exp: number };
 export type ObservedAttestation = { claims: z.infer<typeof observedAttestationClaims> };
 
+// Google adds LATEST only while an image is the newest release, so it may appear or disappear without the image changing.
+export const ALLOWED_CONFIDENTIAL_SPACE_SUPPORT_ATTRIBUTES: readonly string[] = Object.freeze(["STABLE", "USABLE", "LATEST"]);
+
+export function hasSupportedConfidentialSpaceAttributes(attributes: readonly string[]): boolean {
+  return attributes.includes("STABLE") && attributes.includes("USABLE") &&
+    attributes.every(attribute => ALLOWED_CONFIDENTIAL_SPACE_SUPPORT_ATTRIBUTES.includes(attribute)) &&
+    new Set(attributes).size === attributes.length;
+}
+
 const ISSUER_CLOCK_SKEW_SECONDS = 60;
 
 const headerSchema = z.object({
@@ -125,8 +134,7 @@ export async function observeD2GoogleEvidence(token: string, binding: EvidenceBi
   const container = googleAttestationClaims.shape.submods.shape.container;
   const space = googleAttestationClaims.shape.submods.shape.confidential_space;
   const schema = googleAttestationClaims.extend({ submods: googleAttestationClaims.shape.submods.extend({
-    confidential_space: space.extend({ support_attributes: space.shape.support_attributes.refine(attributes =>
-      attributes.includes("STABLE") && attributes.includes("USABLE") && attributes.every(value => ["STABLE", "USABLE"].includes(value))) }),
+    confidential_space: space.extend({ support_attributes: space.shape.support_attributes.refine(hasSupportedConfidentialSpaceAttributes) }),
     container: container.extend({
       image_signatures: z.array(container.shape.image_signatures.element.extend({ signature_algorithm: z.literal("ECDSA_P256_SHA256") })).min(1),
       env_override: z.record(z.string(), z.string()).refine(value => Object.keys(value).length === 0).optional(),
@@ -148,8 +156,7 @@ async function verifyEvidence(token: string, binding: EvidenceBinding, trust: Wo
     if (!trust.softwareVersions.includes(claims.swversion[0]) ||
       !isApprovedHardware(claims.hwmodel, trust.hardwareModels) || !trust.subjects.includes(claims.sub) ||
       claims.google_service_accounts.some(account => !trust.serviceAccounts.includes(account)) ||
-      !space.support_attributes.includes("STABLE") || !space.support_attributes.includes("USABLE") ||
-      space.support_attributes.some(attribute => !["STABLE", "USABLE"].includes(attribute))) throw new Error();
+      !hasSupportedConfidentialSpaceAttributes(space.support_attributes)) throw new Error();
     if (!container.image_signatures.some(signature => trust.imageSigningKeyIds.includes(signature.key_id)) ||
       container.image_signatures.some(signature => Buffer.from(signature.signature, "base64").toString("base64") !== signature.signature)) throw new Error();
     return { iss: GOOGLE_ATTESTATION_ISSUER, imageDigest: container.image_digest, iat: claims.iat, exp: claims.exp };

@@ -16,7 +16,18 @@
 // Initialization is chunked; this independent native backstop bounds the assembled sealed memfd.
 #define CF_ENGINE_MEMORY_FILE_LIMIT (8U * 1024U * 1024U)
 
-enum cf_engine_operation { CF_ENGINE_SPAWN = 1, CF_ENGINE_KILL = 2, CF_ENGINE_RESOURCES = 3 };
+enum cf_engine_operation { CF_ENGINE_SPAWN = 1, CF_ENGINE_KILL = 2, CF_ENGINE_RESOURCES = 3
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+    , CF_ENGINE_STAGING_SPAWN = 4, CF_ENGINE_STAGING_SNAPSHOT = 5
+#endif
+};
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+// Versioned staging extension; ordinary contract-2 packets retain their exact shape.
+struct cf_engine_staging_snapshot {
+    uint32_t status, version, slot, id, pid, members, last_id, last_pid, wait_status, reserved;
+    uint64_t oom_kill, current;
+};
+#endif
 
 // The x86-64 image uses four little-endian words and never accepts extra fields or descriptors.
 // Spawn sends id zero; the spawner allocates an id that is never reused. Kill sends that id.

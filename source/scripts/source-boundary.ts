@@ -43,7 +43,7 @@ const sharedModules = new Map<string, Readonly<{ loaderAllowed: boolean; publicS
   ["packages/core/src/requests/disclosure.ts", { loaderAllowed: true, publicSourceAllowed: true }],
   ...["findings/fingerprint", "findings/merge-reports", "findings/activity", "findings/audience", "findings/identifier-titles",
     "findings/match-by-id", "conventions/file-permissions", "conventions/read-paths", "conventions/file-pattern-data",
-    "conventions/read-limits", "conventions/layouts-switch", "conventions/importer-coverage-switch", "conventions/content-secrets",
+    "conventions/read-limits", "conventions/layouts-switch", "conventions/importer-coverage-switch", "conventions/content-secrets", "conventions/test-paths", "conventions/marker-data",
     "repo-folder", "trim-slashes", "parallel-pass-settings", "wording"].map(path =>
     [`packages/core/src/${path}.ts`, { loaderAllowed: true, publicSourceAllowed: true }] as const),
 ]);
@@ -51,37 +51,38 @@ const sharedModules = new Map<string, Readonly<{ loaderAllowed: boolean; publicS
 // Every public runtime module is reviewed by name. A new name fails closed even if
 // its export looks public or a bundler would discard its private implementation.
 const cliModules = new Set([
-  ...["agent-folder", "analysis-selection", "analysis-preview", "analysis-reader", "analysis-proposal", "api-types", "api", "browser", "claude-code-permission",
-    "commands/analyze", "commands/balance", "commands/finding", "commands/login", "commands/logout", "commands/optimize", "commands/skipped",
+  ...["agent-folder", "analysis-selection", "analysis-preview", "analysis-progress", "analysis-reader", "analysis-proposal", "api-types", "api", "browser", "claude-code-permission",
+    "commands/analyze", "commands/finding", "commands/login", "commands/logout", "commands/optimize", "commands/skipped", "ci-evidence", "ci-unchanged",
+    "ci-setup", "ci-setup-delivery", "ci-setup-files", "ci-setup-gh", "ci-setup-workflow",
     "compatibility", "completion-delivery", "completion-recovery", "context", "credentials", "development-relay", "email-sign-in",
     "analysis-coverage", "cost-curve-eval", "cost-curve-local", "cost-curve-relay", "cost-curve-report", "cost-curve-run",
     "cost-curve-state", "cost-curve-vizier", "cost-curve-worktrees", "finding-details", "max-dollars",
-    "failure-summary", "finding-display", "finding-lookup", "finding-settings", "fix-requests", "git", "intake-payload", "main",
-    "mcp-failure", "mcp", "output", "prior-completion", "relay-check", "relay-failure", "relay-planning", "relay-preparation", "report-excerpts",
-    "result-check", "results-upload", "saved-results", "scope-choices", "sign-in-input", "sign-in", "skipped-files",
-    "suggested-email", "summary", "sent-files-disclosure"].map(name => `cli/${name}`),
-  ...["analysis-file-source", "analysis-files", "analysis-history", "analysis-results", "completion-lock", "completion", "cost-curve-git", "durable-write", "experiment-lock", "folder-path", "git-ignore", "git",
-    "gitignore-output", "ignored-files", "legacy-reports", "output-paths", "proposal-refusal", "public-results", "result-receipt", "release-metadata", "release",
+    "runs", "failure-summary", "finding-display", "finding-lookup", "finding-settings", "fix-requests", "git", "help", "intake-payload", "json-output", "main",
+    "mcp-analysis-jobs", "mcp-analysis-markers", "mcp-failure", "mcp", "output", "prior-completion", "relay-check", "relay-failure", "relay-planning", "relay-preparation", "report-excerpts",
+    "proposal-files", "result-check", "results-upload", "saved-results", "scope-choices", "sign-in-input", "sign-in", "skipped-files",
+    "suggested-email", "summary", "sent-files-disclosure", "terminal-progress"].map(name => `cli/${name}`),
+  ...["analysis-file-source", "analysis-files", "analysis-input", "analysis-history", "analysis-results", "completion-lock", "completion-input", "completion", "cost-curve-git", "durable-write", "experiment-lock", "folder-path", "git-ignore", "git", "git-blobs",
+    "gitignore-output", "ignored-files", "legacy-reports", "local-folder-id", "optional-check-file", "output-paths", "proposal-refusal", "public-results", "result-receipt", "release-metadata", "release",
     "repository-root", "reservation-lease", "settings", "snapshot", "storage-identity", "config-directory"].map(name => `adapters/${name}`),
-  ...["agent-choice", "agent-proposal", "analysis-command", "analysis-limits", "attestation", "capture-dispatch", "cli-api-messages", "cli-refusals", "cli-version", "console-url",
+  ...["agent-choice", "agent-proposal", "analysis-command", "analysis-limits", "attestation", "capture-dispatch", "cli-api-messages", "cli-command", "cli-command-message", "cli-refusals", "cli-version", "committed-input", "console-url",
     "console", "cost-curve-text", "email-sign-in-messages", "engine", "execution-placement", "findings", "fix-requests", "messages",
-    "plugin-runtime", "project-architecture", "public-report", "relay-concurrency", "relay-tracked-quota", "release-key", "runtime-environment", "scope-choice", "selection-metadata",
-    "selection-offer", "sent-files"].map(name => `contract/${name}`),
+    "plugin-runtime", "private-carrier", "project-architecture", "public-report", "rate-limit", "relay-concurrency", "relay-start-settings", "relay-tracked-quota", "release-key", "runtime-environment", "scope-choice", "selection-metadata",
+    "selection-offer", "sent-files", "staging-carrier-payload"].map(name => `contract/${name}`),
   ...["analysis-client", "analysis", "attestation", "certificate-algorithms", "certificate-path", "channel-binding",
     "cli-api", "client", "connection-exchange", "connection", "console", "delivery-exchange", "loopback",
-    "production-attestation", "trust/hardware", "trust/policy", "trust/schema"].map(name => `gatekeeper/${name}`),
+    "production-attestation", "trust/hardware", "trust/policy", "trust/production", "trust/schema"].map(name => `gatekeeper/${name}`),
   ...["base64url", "http-response", "kms", "tls-exporter"].map(name => `transport/${name}`),
   "bundle/seal/planned-calls", "bundle/seal/signature",
   ...["client", "contract", "policy", "state", "worker"].map(name => `packages/setup-pings/src/${name}`),
   ...["contracts/agent-choice", "contracts/agent-proposal", "contracts/analysis-context", "contracts/analysis-protocol", "contracts/analysis-planning",
     "contracts/analysis-result-limits", "contracts/analysis-selection", "contracts/analysis-source", "contracts/analysis-size", "contracts/bounded-chunks",
     "contracts/cost-curve", "contracts/delta", "contracts/execution-request", "contracts/file-refusal", "contracts/finding-assessment", "contracts/file-safety", "contracts/files", "contracts/finding-activity",
-    "contracts/intake-finding", "contracts/model-call-identity", "contracts/model-errors", "contracts/module-resolution", "contracts/planned-call-description",
+    "contracts/intake-finding", "contracts/model-call-identity", "contracts/model-errors", "contracts/call-refusal", "contracts/module-resolution", "contracts/planned-call-description",
     "contracts/public-report-schema", "contracts/public-report", "contracts/relay-analysis", "contracts/result-limits", "contracts/saved-analysis-placement",
     "contracts/selection-paths", "cost-curve/measurements", "cost-curve/switch", "data/finding-types", "errors", "findings/fix-status", "findings/presentation", "findings/sites", "findings/fingerprint",
     "findings/merge-reports", "findings/activity", "findings/audience", "findings/identifier-titles", "findings/match-by-id", "analysis/code-agents/skipped-files",
     "analysis/check-fix/types", "analysis/better-as-code-switch", "analysis/finding-activity-switch", "analysis/finding-audience-switch", "analysis/headlines/types", "analysis/project-architecture",
-    "conventions/content-secrets", "conventions/read-limits", "conventions/file-permissions", "conventions/file-pattern-data",
+    "conventions/content-secrets", "conventions/test-paths", "conventions/marker-data", "conventions/read-limits", "conventions/file-permissions", "conventions/file-pattern-data",
     "conventions/read-paths", "conventions/layouts-switch", "conventions/importer-coverage-switch", "github/repo-key", "github/repo-url", "llm/stable-json", "map-limit",
     "repo-folder", "requests/frame-budget", "requests/planned-limits", "settings", "trim-slashes", "wording"].map(name => `packages/core/src/${name}`),
 ]);
@@ -108,7 +109,7 @@ function integrationModuleAllowed(path: string): boolean {
   path = path.replace(/^analysis-core\//, "packages/core/src/");
   if (path === "packages/core/src/analysis/cost-copy.json") return true;
   if (!/^[\w/-]+\.(?:ts|js)$/.test(path) || /(?:^|\/)(?:instructions|__fixtures__|test-support)(?:\/|$)|\.test(?:-helpers)?\./.test(path)) return false;
-  return /^(?:cli\/check|gatekeeper\/model|scripts\/integration\/(?:relay-server|development-setup))\.(?:ts|js)$/.test(path) ||
+  return /^(?:cli\/check|gatekeeper\/model|transport\/private-carrier|scripts\/integration\/(?:relay-server|development-setup))\.(?:ts|js)$/.test(path) ||
     /^(?:adapters\/|core\/|relay\/|bundle\/seal\/|packages\/core\/src\/)/.test(path);
 }
 

@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import type { RelayPlan } from "../contract/console";
-import { analysisFailure, analysisFailureCode, analysisReaderContinuation, type AnalysisAdvanceV2, type AnalysisIdentity, type AnalysisFailureCode,
+import { analysisFailure, analysisFailureCode, analysisClientFailureCode, analysisReaderContinuation, type AnalysisAdvanceV2, type AnalysisIdentity, type AnalysisFailureCode,
   type AnalysisResponse, type AnalysisSession, type AnalysisStartV2 } from "@counterfact-labs/analysis-core/contracts/relay-analysis";
 import type { ConfinedSession } from "@counterfact-labs/analysis-core/contracts/engine-process";
 import type { AnalysisHostPorts, AnalysisSessionBinding, AnalysisSessionDependencies } from "./production-runtime-types";
@@ -28,6 +28,7 @@ export function createAnalysisSessionFactory(dependencies: AnalysisSessionDepend
     let output: ReturnType<typeof Promise.withResolvers<Response>> | undefined;
     let waiting: Wait | undefined;
     let sequence = 0;
+    let clientSettings: AnalysisStartV2["settings"] = {};
 
     function current() {
       abort.signal.throwIfAborted();
@@ -54,7 +55,7 @@ export function createAnalysisSessionFactory(dependencies: AnalysisSessionDepend
       waiting?.done.reject(abort.signal.reason);
       waiting = undefined;
       reservation = undefined;
-      if (output && identity) output.resolve(schemas.refused.parse({ ...identity, type: "refused", code }));
+      if (output && identity) output.resolve(schemas.refused.parse({ ...identity, type: "refused", code: analysisClientFailureCode(code, clientSettings) }));
       output = undefined;
       reconciliation ??= binding.delivery.abandon();
       void reconciliation.catch(() => {});
@@ -157,7 +158,8 @@ export function createAnalysisSessionFactory(dependencies: AnalysisSessionDepend
         }
         if (!fixing || prepared.calls.length) {
           const ready = schemas.ready.parse({ kind: "ready", plan: dependencies.plan(prepared.calls),
-            finalFiles: prepared.finalFiles, analysisSize: prepared.analysisSize });
+            finalFiles: prepared.finalFiles, analysisSize: prepared.analysisSize,
+            ...(prepared.proposalOmissions ? { proposalOmissions: prepared.proposalOmissions } : {}) });
           await stream("plan", ready);
         }
         current();
@@ -198,6 +200,7 @@ export function createAnalysisSessionFactory(dependencies: AnalysisSessionDepend
           // Production composition has already matched the complete signed release through contract/engine.ts.
           if (start.bundleVersion !== dependencies.release.bundleVersion || start.engineVersion !== dependencies.release.engineVersion) throw analysisFailure("bad_request");
           Object.freeze(start.settings);
+          clientSettings = start.settings;
           identity = schemas.cancel.strip().parse(start);
           claim(analyses, start.analysisId, binding);
           void run(start);

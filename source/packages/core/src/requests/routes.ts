@@ -16,7 +16,6 @@ const routes: Readonly<Record<string, string>> = Object.freeze({
   "scope-items": "scope_check_structure",
   "scope-findings": "scope_check",
   "explain-sources": "explain_sources",
-  "finding-headlines": "finding_headlines",
   "check-fix": "check_fix",
   "check-findings": "finding_check",
   "check-findings-precision-v1": "finding_check",

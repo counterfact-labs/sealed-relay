@@ -37,7 +37,7 @@ export function createProductionAnalysisPorts(input: AnalysisHostPorts): Analysi
     tail = work.then(() => {}, () => {});
     return work;
   };
-  const carrier = createAnalysisDelivery({ identity: analysisCancel.strip().parse(input.envelope()), delivery: input.delivery,
+  const carrier = createAnalysisDelivery({ clientSettings: input.start.settings, identity: analysisCancel.strip().parse(input.envelope()), delivery: input.delivery,
     onPending: deadline => lifetime.expireAt(Math.min(lifetime.expiresMs, deadline)) });
   const delivery: ReturnType<typeof createAnalysisDelivery> = { resume: carrier.resume,
     run(value) {

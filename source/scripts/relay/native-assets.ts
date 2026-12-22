@@ -1,4 +1,5 @@
 import { bundleRuntimeInputs } from "./image";
+import { readProductionRelease } from "./production-release-source";
 import { assertPublicChildSourcePath } from "./public-source-paths";
 import { engineResourcePolicyBytes } from "../../relay/engine-resources";
 import { execFileSync } from "node:child_process";
@@ -12,6 +13,21 @@ import type { NativeCompiler } from "./release-config";
 
 const refused = () => new Error("Native assets refused");
 
+/** Build, source publication and reproduction select the same fixed diagnostic graph. */
+export function nativeBuildSelection(release: { stagingNativeAcceptance?: unknown }): {
+  options: { stagingNativeAcceptance?: true }; extraSourceFiles: readonly string[];
+} {
+  if (release.stagingNativeAcceptance !== undefined && release.stagingNativeAcceptance !== true) throw refused();
+  return release.stagingNativeAcceptance === true ? { options: { stagingNativeAcceptance: true }, extraSourceFiles: [
+    "relay/native/engine-staging-channel.c", "relay/native/engine-probe.c",
+    "relay/native/engine-probe-attacks.c", "relay/native/engine-memory-blocks.c",
+  ] } : { options: {}, extraSourceFiles: [] };
+}
+
+export function readNativeBuildSelection(source: string) {
+  return nativeBuildSelection(readProductionRelease(source));
+}
+
 /** Describe supplied public bytes only; this is not a complete image inventory or readiness proof. */
 export function describeNativeAssets(assets: Readonly<Record<string, Uint8Array>>) {
   const names = Object.keys(nativeAssetInventory) as (keyof typeof nativeAssetInventory)[];
@@ -21,8 +37,8 @@ export function describeNativeAssets(assets: Readonly<Record<string, Uint8Array>
 }
 
 // The confinement fixture and offline asset compiler use the same pinned addon arguments.
-export function nativeAddonCompileArguments(root: string, source: string, output: string): string[] {
-  return ["-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-fno-ident", "-fno-use-linker-plugin",
+export function nativeAddonCompileArguments(root: string, source: string, output: string, stagingNativeAcceptance?: true): string[] {
+  return [...(stagingNativeAcceptance ? ["-DCF_STAGING_NATIVE_ACCEPTANCE=1"] : []), "-std=c11", "-O2", "-Wall", "-Wextra", "-Werror", "-shared", "-fPIC", "-fno-ident", "-fno-use-linker-plugin",
     `-B${join(root, "bin")}/`, `--sysroot=${join(root, "sysroot")}`, "-nostdinc", "-isystem", join(root, "include/gcc"),
     ...["usr/include", "usr/include/x86_64-linux-gnu", "usr/include/node"].flatMap(path => ["-isystem", join(root, "sysroot", path)]),
     "-nostdlib", "-Wl,--build-id=none", resolve(source), "-o", output];
@@ -37,7 +53,7 @@ export function validateNativeChannel(bytes: Buffer): void {
 }
 
 /** Compile only the public channel into disposable scratch space; no image directory is produced. */
-export async function compileNativeChannel(options: { source: string; scratch: string; compiler: NativeCompiler }): Promise<{
+export async function compileNativeChannel(options: { source: string; scratch: string; compiler: NativeCompiler; stagingNativeAcceptance?: true }): Promise<{
   bytes: Buffer; sha256: string; toolchainSha256: string;
 }> {
   let folder: string | undefined;
@@ -47,7 +63,7 @@ export async function compileNativeChannel(options: { source: string; scratch: s
     await regularFile(source);
     folder = await mkdtemp(join(resolve(options.scratch), "native-channel-"));
     const output = join(folder, "engine-channel.node");
-    execFileSync(join(options.compiler.root, "bin/gcc"), nativeAddonCompileArguments(options.compiler.root, source, output), {
+    execFileSync(join(options.compiler.root, "bin/gcc"), nativeAddonCompileArguments(options.compiler.root, source, output, options.stagingNativeAcceptance), {
       cwd: options.source, env: { ...nativeCompilerEnvironment(options.compiler.root), TMPDIR: folder },
       stdio: ["ignore", "pipe", "pipe"], timeout: 30000,
     });
@@ -60,14 +76,14 @@ export async function compileNativeChannel(options: { source: string; scratch: s
 }
 
 /** The child has its own public evaluator graph; the loader guard remains unchanged. */
-export async function bundleNativeChild(options: { source: string; forbidden: readonly string[] }) {
-  const child = await bundleRuntimeInputs({ ...options, entryPoint: "relay/analysis-child-entry.ts" });
+export async function bundleNativeChild(options: { source: string; forbidden: readonly string[]; stagingNativeAcceptance?: true }) {
+  const child = await bundleRuntimeInputs({ ...options, entryPoint: options.stagingNativeAcceptance ? "relay/staging-native-child-entry.ts" : "relay/analysis-child-entry.ts" });
   child.inputs.filter(path => !path.split("/").includes("node_modules")).forEach(assertPublicChildSourcePath);
   return child;
 }
 
 export async function compileNativeAssets(options: { source: string; scratch: string; compiler: NativeCompiler;
-  policy: unknown; forbidden: readonly string[] }): Promise<Readonly<Record<string, Uint8Array>>> {
+  policy: unknown; forbidden: readonly string[]; stagingNativeAcceptance?: true }): Promise<Readonly<Record<string, Uint8Array>>> {
   const policy = engineResourcePolicyBytes(options.policy);
   const child = await bundleNativeChild(options);
   const channel = await compileNativeChannel(options);

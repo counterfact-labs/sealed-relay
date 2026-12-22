@@ -1,11 +1,12 @@
 import { createHmac } from "node:crypto";
 import { stableStringify } from "@counterfact-labs/analysis-core/llm/stable-json";
+import { createTemplateVersion } from "@counterfact-labs/analysis-core/requests/template-version";
 import { createInstructionText } from "@counterfact-labs/analysis-core/requests/instruction-text";
 import { requestPolicy, type RequestPolicy } from "@counterfact-labs/analysis-core/contracts/requests";
 import { bundleMetadata, type BundleMetadata } from "../../contract/messages";
 import type { InstructionRegistry } from "./serialise";
 import { buildAnalysisCall, callInputBytes } from "@counterfact-labs/analysis-core/requests/registry";
-import { headlineRequest } from "@counterfact-labs/analysis-core/requests/headline-request";
+import { headlineRequest } from "@counterfact-labs/analysis-core/requests/legacy-headline-descriptor";
 import { HEADLINE_RESULT_VERSION } from "@counterfact-labs/analysis-core/analysis/headlines/types";
 import { z } from "zod";
 import { createRequestTools } from "@counterfact-labs/analysis-core/requests/tools";
@@ -23,6 +24,7 @@ export function createBundleMetadata(registry: InstructionRegistry, key: Uint8Ar
   }
   const known = requestPolicy();
   const text = createInstructionText({ templates: registry.includes ?? {}, descriptions: registry.descriptions });
+  const versions = createTemplateVersion(text);
   let headlinePlan;
   if (Object.hasOwn(registry.templates, "finding-headlines")) {
     const request = headlineRequest([]);
@@ -50,7 +52,7 @@ export function createBundleMetadata(registry: InstructionRegistry, key: Uint8Ar
     })),
     includes: Object.fromEntries(Object.entries(registry.includes ?? {}).map(([name, value]) => {
       const expanded = asset("expanded-include", name, text.templateText(name));
-      return [name, { ...asset("include", name, value), expandedSize: expanded.size, expandedFingerprint: expanded.fingerprint }];
+      return [name, { ...asset("include", name, value), expandedSize: versions.templateBytes(name), expandedFingerprint: expanded.fingerprint }];
     })),
     descriptions: Object.fromEntries(Object.entries(registry.descriptions).map(([name, value]) => [name, asset("description", name, value)])),
     ...(headlinePlan ? { headlinePlan } : {}),

@@ -7,5 +7,6 @@
   "scripts/relay/native-bootstrap.ts",
   "relay/production-config.ts",
   "scripts/relay/native-assets.ts",
+  "scripts/relay/private-directory.ts",
   "scripts/relay/public/reproduction-record.ts"
 ]

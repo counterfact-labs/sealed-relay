@@ -8,13 +8,8 @@ import { relayAnswer, relayRequest, relayUsage, type CallAuthorization, type Pro
 import type { HandleOptions } from "./handle";
 import type { UsageReport } from "./reservations";
 import { ProviderCallError } from "../adapters/anthropic";
-import { cleanHeadlineAnswer } from "@counterfact-labs/analysis-core/analysis/headlines/answer";
-import type { HeadlineEvidence } from "@counterfact-labs/analysis-core/analysis/headlines/types";
-import { createInstructionText } from "@counterfact-labs/analysis-core/requests/instruction-text";
-import { createRequestTools } from "@counterfact-labs/analysis-core/requests/tools";
 import { buildAnalysisCall } from "@counterfact-labs/analysis-core/requests/registry";
 import type { RequestRegistry } from "@counterfact-labs/analysis-core/llm/build-request";
-import { modelAnswerSchema } from "./model-answer";
 
 /** The loader renders descriptions through the registry; the engine cannot supply provider text or tools. */
 export function renderModelRequest(request: unknown, registry: RequestRegistry): StructuredCall<unknown> {
@@ -49,7 +44,7 @@ export async function runAttempt(request: RelayRequest, call: StructuredCall<unk
     estimated = event.estimated === true;
   };
   let outcome: ProviderUsage["outcome"] = "success", answer: RelayAnswer = { ok: false, nonce: request.nonce, code: "model_failed" };
-  let started = false, knownUnpaid = false;
+  let started = false, knownUnpaid = false, declined = false;
   let dispatchFailure: { error: unknown } | undefined;
   const controller = new AbortController();
   const cancel = () => controller.abort();
@@ -84,29 +79,18 @@ export async function runAttempt(request: RelayRequest, call: StructuredCall<unk
     const checked = options.checkLeak(validated, options.registry, call.schema);
     if (!checked.ok) { outcome = checked.reason === "schema_refusal" ? "schema_refusal" : "leak_refusal"; }
     else {
-      const providerAnswer = call.schema.parse(checked.answer);
+      call.schema.parse(checked.answer);
       if (checked.redacted) { outcome = "leak_refusal"; }
       else {
-        let final: ReturnType<HandleOptions["checkLeak"]> = checked;
-        if (request.template === "finding-headlines") {
-          const text = createInstructionText({ templates: options.registry.includes ?? {}, descriptions: options.registry.descriptions ?? {} });
-          // The internal report carries finalized wording and reasons, outside the provider schema.
-          const composed = cleanHeadlineAnswer(providerAnswer, request.inputs.data.evidence as HeadlineEvidence[], createRequestTools(text).headlineFallbackQuestion());
-          // Composition adds trusted fallback and evidence text, so it has its own final boundary.
-          const schema = modelAnswerSchema(request, call.schema);
-          final = options.checkLeak(composed, options.registry, schema);
-          if (final.ok && !final.redacted) schema.parse(final.answer);
-        }
-        if (!final.ok) outcome = final.reason === "schema_refusal" ? "schema_refusal" : "leak_refusal";
-        else if (final.redacted) outcome = "leak_refusal";
         // Missing usage is handled below as unknown spend, not an invalid model answer.
-        else if (counts) answer = relayAnswer.parse({ ok: true, nonce: request.nonce, answer: final.answer, usage: counts, redacted: false });
+        if (counts) answer = relayAnswer.parse({ ok: true, nonce: request.nonce, answer: checked.answer, usage: counts, redacted: false });
       }
     }
   } catch (error) {
     // The closed dispatch barrier leaves usage unknown for the existing recovery owner.
     if (dispatchFailure) throw dispatchFailure.error;
     outcome = failureOutcome(error);
+    declined = error instanceof JobError && error.code === "model_declined";
     knownUnpaid = error instanceof ProviderCallError && error.payment === "unpaid";
   }
   finally {
@@ -118,7 +102,7 @@ export async function runAttempt(request: RelayRequest, call: StructuredCall<unk
   if (counts && (counts.inputTokens + counts.cacheReadTokens + counts.cacheWriteTokens > limits.maxInputTokens ||
     counts.outputTokens > limits.maxOutputTokens || (counts.cacheWrite5mTokens ?? 0) + (counts.cacheWrite1hTokens ?? 0) > counts.cacheWriteTokens)) invalid = true;
   let usage: ProviderUsage;
-  const failureCode = outcome === "schema_refusal" ? "model_answer_invalid" : outcome === "leak_refusal" ? "leak_refused" : "model_failed";
+  const failureCode = declined ? "model_declined" : outcome === "schema_refusal" ? "model_answer_invalid" : outcome === "leak_refusal" ? "leak_refused" : "model_failed";
   if (started && (!counts && !knownUnpaid || invalid || estimated)) {
     // The server retains the attempt's worst-case spend. Its fixture requires zero counts on estimates.
     usage = { kind: "estimated", outcome: "unknown", inputTokens: 0, outputTokens: 0, cacheReadTokens: 0, cacheWriteTokens: 0 };

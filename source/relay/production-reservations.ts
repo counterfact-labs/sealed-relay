@@ -1,3 +1,4 @@
+import { callRefusalReason } from "@counterfact-labs/analysis-core/contracts/call-refusal";
 import { request as httpsRequest, type RequestOptions } from "node:https";
 import type { ClientRequest, IncomingMessage } from "node:http";
 import { requestBoundedResponse } from "../transport/http-response";
@@ -30,7 +31,8 @@ export function createProductionReservations(dependencies: ProductionReservation
       if (status !== 200) {
         const refused = status >= 400 && status < 500 || status === 503 && response !== null && typeof response === "object"
           && "code" in response && response.code === "valid_call_refused";
-        throw new ReservationError(refused ? "refused" : "unavailable");
+        const reason = callRefusalReason.safeParse(response !== null && typeof response === "object" && "refusalReason" in response ? response.refusalReason : undefined);
+        throw new ReservationError(refused ? "refused" : "unavailable", body.action === "authorize" && refused && reason.success ? reason.data : undefined);
       }
       return response;
     } catch (error) { throw error instanceof ReservationError ? error : new ReservationError(); }

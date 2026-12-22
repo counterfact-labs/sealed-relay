@@ -1,6 +1,6 @@
 import { createCipheriv, randomBytes } from "node:crypto";
 import { relayAnswer, RELAY_MAX_FRAME_BYTES } from "../contract/messages";
-import { analysisAdvance, analysisCallFailure, analysisCallFailureCode, analysisCancel } from "@counterfact-labs/analysis-core/contracts/relay-analysis";
+import { analysisAdvance, analysisCallFailure, analysisClientFailureCode, analysisCancel } from "@counterfact-labs/analysis-core/contracts/relay-analysis";
 import { unredactedAnswer } from "../contract/public-report";
 import { SEALED_CHUNK_BYTES, sealedDelivery, sameIdentity, sealedDeliveryHeader, sealedDeliveryCommitment,
   type AnalysisIdentity, type SealedDelivery, type AnalysisDeliveryFrame } from "../gatekeeper/analysis";
@@ -11,6 +11,7 @@ export function createAnalysisDelivery(options: {
   identity: AnalysisIdentity;
   delivery: ReturnType<typeof createAnswerDelivery>;
   onPending?(deadlineMs: number): void;
+  clientSettings?: import("@counterfact-labs/analysis-core/settings").CoreSettings;
 }) {
   const identity = analysisCancel.parse(options.identity), key = randomBytes(32);
   let queue: Promise<unknown> = Promise.resolve(), closed = false;
@@ -81,7 +82,7 @@ export function createAnalysisDelivery(options: {
           if (prepared.answer.nonce !== input.nonce) throw new Error("Invalid answer identity");
           const frames = prepared.answer.ok ? prepare(input.callId, prepared, sequence, input.nonce)
             : [analysisCallFailure.parse({ ...identity, type: "call_failed", sequence,
-              callId: input.callId, attemptId: prepared.attemptId ?? null, code: analysisCallFailureCode(prepared.answer.code) })];
+              callId: input.callId, attemptId: prepared.attemptId ?? null, code: analysisClientFailureCode(prepared.answer.code, options.clientSettings ?? {}) })];
           const confirmed = options.delivery.waitForConfirmation();
           // Socket closure may reject while the response writer is still draining.
           void confirmed.catch(() => {});

@@ -20,7 +20,15 @@ export class RelayProtocolError extends Error {
   constructor() { super("Invalid relay response"); }
 }
 
+export class ModelDeclinedError extends Error {
+  override name = "ModelDeclinedError";
+  readonly reason = "model_declined";
+  readonly code = this.reason;
+  readonly retryable = false;
+  constructor() { super("model_declined"); }
+}
+
 /** Only content-free errors owned here may survive transport error sanitization. */
-export function isPublicModelError(error: unknown): error is RelayFrameSizeError | StructuredOutputError | RelayProtocolError {
-  return error instanceof RelayFrameSizeError || error instanceof StructuredOutputError || error instanceof RelayProtocolError;
+export function isPublicModelError(error: unknown): error is RelayFrameSizeError | StructuredOutputError | RelayProtocolError | ModelDeclinedError {
+  return error instanceof RelayFrameSizeError || error instanceof StructuredOutputError || error instanceof RelayProtocolError || error instanceof ModelDeclinedError;
 }

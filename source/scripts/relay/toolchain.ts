@@ -3,7 +3,11 @@ import { command, hashBytes } from "./command";
 import type { ReleaseConfig } from "./release-config";
 import { join } from "node:path";
 
-export function buildOciImage(config: ReleaseConfig, context: string, artifact: string, run = command): void {
+export type OciBuildInputs = Pick<ReleaseConfig, "builder" | "platform" | "baseImage" | "frontend" | "sourceEpoch">;
+export type BuilderInputs = Pick<ReleaseConfig, "builder" | "baseImage" | "frontend" | "platform" | "nodeVersion" | "esbuildVersion" |
+  "npmVersion" | "buildxVersion" | "dockerVersion" | "dockerGitCommit" | "buildkitVersion" | "nativeCompiler">;
+
+export function buildOciImage(config: OciBuildInputs, context: string, artifact: string, run = command): void {
   run("docker", ["buildx", "build", "--builder", config.builder, "--platform", config.platform, "--network=none", "--pull=false", "--no-cache",
     "--provenance=false", "--sbom=false", "--build-arg", `BASE_IMAGE=${config.baseImage}`,
     "--build-arg", `BUILDKIT_SYNTAX=${config.frontend}`, "--build-arg", `SOURCE_DATE_EPOCH=${config.sourceEpoch}`,
@@ -16,7 +20,7 @@ export function verifyCompilerToolchain(config: { nodeVersion: string; esbuildVe
   if (version !== config.esbuildVersion) throw new Error("Compiler toolchain mismatch");
 }
 
-export function verifyBuilderToolchain(config: ReleaseConfig, run = command): string {
+export function verifyBuilderToolchain(config: BuilderInputs, run = command): string {
   const buildx = run("docker", ["buildx", "version"]).toString("utf8").split(/\s+/)[1];
   if (buildx !== config.buildxVersion) throw new Error("Builder toolchain mismatch");
   if (run("npm", ["--version"]).toString("utf8").trim() !== config.npmVersion) throw new Error("Installer version mismatch");

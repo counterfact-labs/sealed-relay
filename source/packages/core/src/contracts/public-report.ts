@@ -1,3 +1,4 @@
+import { findingPresentation } from "../findings/presentation";
 import type { CleanFinding } from "../analysis/schemas";
 import type { SkippedFile } from "../analysis/code-agents/skipped-files";
 import type { FixDelta } from "../data/schema";
@@ -15,9 +16,11 @@ function projectDelta(delta: FixDelta | FindingDelta) {
 }
 
 // Intake and disk output share the same evidence projection; report presentation is added separately.
-export function projectPublicFinding(finding: CleanFinding, repository: (key: string | null) => string | null = key => key): CleanFinding {
+export function projectPublicFinding(finding: CleanFinding & Wording, repository: (key: string | null) => string | null = key => key,
+  options: { wording?: boolean } = {}): CleanFinding & Wording {
   const { kind, severity, title, cause, summary, category, question, excerpt } = finding;
   return { kind, severity, title, cause, summary, category, question, excerpt,
+    ...(options.wording ? projectWording(finding) : {}),
     ...(finding.activity === undefined ? {} : { activity: findingActivitySchema.parse(finding.activity) }),
     siteRepo: repository(finding.siteRepo), site: finding.site && { path: finding.site.path, line: finding.site.line },
     otherSites: finding.otherSites.map(({ repo, path, line, excerpt }) => ({ repo: repository(repo)!, path, line, excerpt })),
@@ -34,8 +37,8 @@ export function projectPublicFinding(finding: CleanFinding, repository: (key: st
 }
 
 function projectWording(value: Wording): Wording {
-  return { ...(value.headline === undefined ? {} : { headline: value.headline }),
-    ...(value.ifLeft === undefined ? {} : { ifLeft: value.ifLeft }) };
+  const { displayTitle, ifLeft } = findingPresentation({ title: "", ...value });
+  return ifLeft === null ? {} : { headline: displayTitle, ifLeft };
 }
 
 function projectStructure(proposal: PublicStructure): PublicStructure {
@@ -85,7 +88,7 @@ function projectKnowledge({ path, startLine, endLine }: { path?: string; startLi
 
 // Only final user results cross this boundary. New internal fields are private by default.
 export function projectPublicReport(report: ReportInput, refusedFiles: readonly SkippedFile[]): PublicReport {
-  return { repoKey: report.repoKey, findings: report.findings.map(finding => ({ ...projectPublicFinding(finding), ...projectWording(finding),
+  return { repoKey: report.repoKey, ...(report.limitReached ? { limitReached: true as const } : {}), findings: report.findings.map(finding => ({ ...projectPublicFinding(finding), ...projectWording(finding),
     ...(finding.audience === undefined ? {} : { audience: finding.audience }) })),
     structures: report.structures.map(projectStructure), warnings: report.warnings.slice(),
     ...(report.proposalCounts ? { proposalCounts: { fromProposal: report.proposalCounts.fromProposal,

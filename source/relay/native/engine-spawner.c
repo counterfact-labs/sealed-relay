@@ -73,6 +73,17 @@ static int cf_engine_reply(int control, uint32_t status, uint32_t id, pid_t pid,
 }
 
 struct cf_engine_child { uint32_t id; pid_t pid; int monitor; };
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+#ifndef CF_ENGINE_RESOURCE_SLOTS
+#error Staging acceptance requires measured resource slots
+#endif
+static struct cf_engine_staging_snapshot cf_last[CF_ENGINE_MAX_CHILDREN];
+static void cf_engine_reaped(struct cf_engine_child *child, size_t slot, int status) {
+    cf_last[slot].last_id = child->id;
+    cf_last[slot].last_pid = (uint32_t)child->pid;
+    cf_last[slot].wait_status = (uint32_t)status;
+}
+#endif
 
 static int cf_engine_parent(pid_t parent) {
     int signal = 0;
@@ -95,12 +106,22 @@ static int cf_engine_stop(struct cf_engine_child *child, size_t slot) {
     if (!child->pid) return 0;
     if (kill(child->pid, SIGKILL) != 0 && errno != ESRCH) return -1;
     pid_t waited;
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+    int wait_status;
+    do { waited = waitpid(child->pid, &wait_status, 0); } while (waited < 0 && errno == EINTR);
+    if (waited == child->pid) cf_engine_reaped(child, slot, wait_status);
+#else
     do { waited = waitpid(child->pid, NULL, 0); } while (waited < 0 && errno == EINTR);
+#endif
     if (waited != child->pid) return -1;
     return cf_engine_release(child, slot);
 }
 
-static _Noreturn void cf_engine_exec(int socket, pid_t parent) {
+static _Noreturn void cf_engine_exec(int socket, pid_t parent
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+    , int staging
+#endif
+) {
 #ifdef CF_ENGINE_RESOURCE_SLOTS
     // Parent death must kill even a child still waiting for placement.
     if (cf_engine_parent(parent) != 0) _exit(125);
@@ -113,7 +134,11 @@ static _Noreturn void cf_engine_exec(int socket, pid_t parent) {
     if (cf_engine_parent(parent) != 0 ||
         dup2(socket, CF_ENGINE_CONTROL_FD) != CF_ENGINE_CONTROL_FD ||
         syscall(SYS_close_range, 4U, ~0U, 0U) != 0 || cf_engine_no_dumps() != 0 || cf_engine_install_filter() != 0) _exit(125);
-    char *const argv[] = { "/nodejs/bin/node", "--max-old-space-size=128", "--experimental-vm-modules", "--no-warnings", "/nodejs/engine-bootstrap.mjs", NULL };
+    char *const argv[] = { "/nodejs/bin/node", "--max-old-space-size=128", "--experimental-vm-modules", "--no-warnings", "/nodejs/engine-bootstrap.mjs",
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+        staging ? "--cf-staging-native" : NULL,
+#endif
+        NULL };
     char *const environment[] = { CF_ENGINE_NODE_ENV, CF_ENGINE_THREADPOOL_ENV, NULL };
     execve(argv[0], argv, environment);
     _exit(125);
@@ -135,7 +160,13 @@ static _Noreturn void cf_engine_loop(int control) {
 #endif
         for (size_t i = 0; i < CF_ENGINE_MAX_CHILDREN; i++) {
             if (!children[i].pid) continue;
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+            int wait_status;
+            pid_t exited = waitpid(children[i].pid, &wait_status, WNOHANG);
+            if (exited == children[i].pid) cf_engine_reaped(&children[i], i, wait_status);
+#else
             pid_t exited = waitpid(children[i].pid, NULL, WNOHANG);
+#endif
             if (exited == children[i].pid) { if (cf_engine_release(&children[i], i) != 0) goto finished; }
             else if (exited < 0 || (waiting[i + 1].revents & (POLLRDHUP | POLLHUP | POLLERR | POLLNVAL) && cf_engine_stop(&children[i], i) != 0)) goto finished;
         }
@@ -147,10 +178,34 @@ static _Noreturn void cf_engine_loop(int control) {
         ssize_t size = recvmsg(control, &message, MSG_CMSG_CLOEXEC);
         if (size != (ssize_t)sizeof(request) || message.msg_flags & (MSG_TRUNC | MSG_CTRUNC) ||
             request.reserved[0] || request.reserved[1] ||
-            (request.operation == CF_ENGINE_KILL ? request.id == 0 : request.id != 0) ||
-            (request.operation != CF_ENGINE_SPAWN && request.operation != CF_ENGINE_KILL && request.operation != CF_ENGINE_RESOURCES)) break;
+            (
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+              request.operation == CF_ENGINE_STAGING_SNAPSHOT ? 0 :
+#endif
+              request.operation == CF_ENGINE_KILL ? request.id == 0 : request.id != 0) ||
+            (request.operation != CF_ENGINE_SPAWN && request.operation != CF_ENGINE_KILL && request.operation != CF_ENGINE_RESOURCES
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+             && request.operation != CF_ENGINE_STAGING_SPAWN && request.operation != CF_ENGINE_STAGING_SNAPSHOT
+#endif
+             )) break;
 #ifdef CF_ENGINE_RESOURCE_SLOTS
         if (cf_resources_verify() != 0) break;
+#endif
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+        if (request.operation == CF_ENGINE_STAGING_SNAPSHOT) {
+            size_t slot = request.id - 1;
+            struct cf_engine_staging_snapshot reply = { .status = EINVAL, .version = 1, .slot = (uint32_t)slot };
+            if (slot < CF_ENGINE_MAX_CHILDREN) {
+                reply = cf_last[slot];
+                reply.version = 1; reply.slot = (uint32_t)slot;
+                reply.id = children[slot].id; reply.pid = (uint32_t)children[slot].pid;
+                if (cf_resources_snapshot(slot, &reply) != 0)
+                    reply = (struct cf_engine_staging_snapshot){ .status = EIO, .version = 1, .slot = (uint32_t)slot };
+            }
+            // An observation failure refuses this request without interrupting other engines.
+            if (send(control, &reply, sizeof(reply), MSG_NOSIGNAL) != (ssize_t)sizeof(reply)) break;
+            continue;
+        }
 #endif
         if (request.operation == CF_ENGINE_RESOURCES) {
 #ifdef CF_ENGINE_RESOURCE_SLOTS
@@ -185,7 +240,11 @@ static _Noreturn void cf_engine_loop(int control) {
                 continue;
             }
             pid_t parent = getpid(), child = fork();
-            if (child == 0) cf_engine_exec(pair[1], parent);
+            if (child == 0) cf_engine_exec(pair[1], parent
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+                , request.operation == CF_ENGINE_STAGING_SPAWN
+#endif
+            );
             if (child < 0) {
                 close(pair[0]); close(pair[1]);
                 if (cf_engine_reply(control, EIO, request.id, 0, -1) != 0) break;
@@ -194,10 +253,33 @@ static _Noreturn void cf_engine_loop(int control) {
             uint32_t id = next_id++;
             children[available] = (struct cf_engine_child){ id, child, pair[1] };
 #ifdef CF_ENGINE_RESOURCE_SLOTS
-            if (cf_resources_place(available, child) != 0 || send(pair[0], "R", 1, MSG_NOSIGNAL) != 1) {
+            if (cf_resources_place(available, child) != 0
+#ifndef CF_STAGING_NATIVE_ACCEPTANCE
+                || send(pair[0], "R", 1, MSG_NOSIGNAL) != 1
+#endif
+            ) {
                 close(pair[0]);
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+                int wait_status;
+                pid_t exited;
+                do { exited = waitpid(child, &wait_status, WNOHANG); } while (exited < 0 && errno == EINTR);
+                if (exited == child) {
+                    cf_engine_reaped(&children[available], available, wait_status);
+                    // A child can exit in trusted C before placement; retain only verified empty, healthy slots.
+                    if (cf_engine_release(&children[available], available) != 0 || cf_resources_verify() != 0 ||
+                        cf_engine_reply(control, EIO, 0, 0, -1) != 0) break;
+                    continue;
+                }
+#endif
                 break;
             }
+#ifdef CF_STAGING_NATIVE_ACCEPTANCE
+            if (send(pair[0], "R", 1, MSG_NOSIGNAL) != 1) {
+                close(pair[0]);
+                if (cf_engine_stop(&children[available], available) != 0 || cf_engine_reply(control, EIO, 0, 0, -1) != 0) break;
+                continue;
+            }
+#endif
 #endif
             int status = cf_engine_reply(control, 0, id, child, pair[0]);
             close(pair[0]);
