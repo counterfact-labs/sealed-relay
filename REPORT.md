@@ -99,6 +99,59 @@ not rerun in this repository.
 
 Each behavior named in the review has an upstream test; none was found missing.
 
+### Changes in 1.1.6
+
+The runtime source changed in 1.1.6 in the modules below. Each module is
+byte-identical to its upstream copy at `0a6940f89575eab6aade7f3a1ca4eb7a2668cb4f`. The named upstream test files
+were rerun at that commit for this update: 13 files, 524 tests, all passing. The
+upstream CI run for that commit also passed. The `tools/customer-verify.mjs`
+changes are the bundled copies of the `public-report-schema.ts` and
+`relay-analysis.ts` changes; both two-image builds rebuilt the bundle from
+`source/` and matched the published hash.
+
+- `packages/core/src/llm/cost.ts` (`sumEstimate`, `overCap`, `assertEstimateWithinCap`,
+  with no default cap): `packages/core/src/llm/cost.test.ts` ("estimates without a
+  caller cap remain informational above both dollar limits" and "an estimate within
+  an explicit cap remains usable after checking the cap") and
+  `packages/core/src/stages/estimate.test.ts` ("an estimate above twenty dollars
+  proceeds unless the previous limits are selected" and "an explicit estimate cap
+  refuses with the no-amount sentence").
+- `contract/cli-refusals.ts` (the secret-scan message with listed files):
+  `cli/relay-check.test.ts`, "a credential outside Git is named without asking for
+  a commit" and "a credential outside the proposed agent files is named, with how
+  to fix it".
+- `contract/console.ts` (`runNotice` and a fixed finding's `headline` and
+  `ifLeft`): `cli/ci-end-to-end.test.ts`, "a last-run notice in the saved receipt
+  keeps the CI comparison and findings in the JSON line", and
+  `cli/json-output.test.ts`, "a fixed finding".
+- `packages/core/src/contracts/agent-proposal.ts` (`namedProposalRoles`):
+  `packages/core/src/contracts/agent-proposal.test.ts`, "only named proposal
+  entries assign explicit roles, with normalized paths and first entry precedence".
+- `packages/core/src/contracts/analysis-context.ts` (`proposalOrigin` refinement):
+  `packages/core/src/contracts/analysis-context.test.ts`, "the preparation context
+  carries config origin only alongside a proposal".
+- `packages/core/src/contracts/public-report-schema.ts` and `public-report.ts`
+  (`refusedFiles[].testFile`): `packages/core/src/contracts/public-report.test.ts`,
+  "public reports preserve deliberate test skips through projection and schema
+  validation", and `adapters/analysis-results.test.ts`, "previous analysis omits
+  local test markers without changing the saved report".
+- `packages/core/src/settings.ts`, `packages/core/src/contracts/relay-analysis.ts`
+  and `adapters/settings.ts` (`CF_ANALYSIS_COMPLETENESS`, `CF_FOLDER_AGENT_OWNERSHIP`,
+  and startup settings without a provider key): `adapters/settings.test.ts`
+  ("completeness output switch is validated and captured without reaching engine
+  requests or scope identity", "new runs reject invalid grounding, definition,
+  folder ownership and proposal disclosure choices after caller precedence", and
+  "startup captures relay transport without reading provider credentials"),
+  `packages/core/src/settings.test.ts` ("folder ownership uses the saved choice
+  across engine handoffs and stays out of model requests"),
+  `cli/incomplete-analysis.test.ts` ("disabling completeness saves the old findings
+  JSON for test credentials and oversized files"), and
+  `contract/relay-start-settings.test.ts`.
+
+`contract/cli-version.ts`, `relay/production-release.ts`, the package manifests,
+and `scripts/source-boundary.ts` change only version constants, release pins, and
+closure lists; the runtime-only and two-image checks above cover them.
+
 ## Public reproduction and publication gaps
 
 The exact native compiler distribution has no published tarball. Its pins equal
