@@ -24,6 +24,14 @@ b350f3448ba6fbc52229ac4dc41cc5e29a32e3b1:releases/v1.1.4/reproduction-result.jso
 b350f3448ba6fbc52229ac4dc41cc5e29a32e3b1:releases/v1.1.4/reproduction-result.json:generic-api-key:32
 # Cloud KMS ciphertext of the bundle data key (wrappedKey), not a secret.
 b350f3448ba6fbc52229ac4dc41cc5e29a32e3b1:releases/v1.1.4/sealed.json:generic-api-key:1380
+# Cloud KMS ciphertext of the engine bundle data key (wrappedKey), not a secret.
+b350480e04d35403b954a400ca19b23418924990:releases/v1.1.6/engine-sealed.json:generic-api-key:1
+# SHA-256 of the encrypted model-credential.enc file, not a secret.
+b350480e04d35403b954a400ca19b23418924990:releases/v1.1.6/reproduction-result.json:generic-api-key:14
+# SHA-256 of the encrypted model-credential.enc file, not a secret.
+b350480e04d35403b954a400ca19b23418924990:releases/v1.1.6/reproduction-result.json:generic-api-key:32
+# Cloud KMS ciphertext of the bundle data key (wrappedKey), not a secret.
+b350480e04d35403b954a400ca19b23418924990:releases/v1.1.6/sealed.json:generic-api-key:1380
 # Public key fingerprint (signingKeySha256), not a secret.
 c54f27f960d5c796fa671efad712fe8fa39e40f0:reproduction.json:generic-api-key:18
 # SHA-256 of the encrypted model-credential.enc file, not a secret.
