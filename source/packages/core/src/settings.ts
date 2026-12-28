@@ -3,6 +3,11 @@ import { filterAnalysisSettings } from "./contracts/relay-analysis";
 export type CoreSettings = Readonly<Record<string, string | undefined>>;
 export type JobSettings = CoreSettings;
 
+/** Zero restores compatibility scanning and omitted folder definition evidence. */
+export function folderAgentOwnershipEnabled(settings: JobSettings): boolean {
+  return settings.CF_FOLDER_AGENT_OWNERSHIP !== "0";
+}
+
 /** Zero restores the archived title-only finding requests and validation. */
 export function mergedFindingWordingEnabled(settings: CoreSettings): boolean {
   return settings.CF_MERGED_FINDING_WORDING !== "0";

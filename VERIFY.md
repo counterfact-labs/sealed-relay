@@ -1,11 +1,11 @@
-# Verify relay 1.1.4
+# Verify relay 1.1.6
 
 The release's expected image digest is
-`sha256:854eb1d13e247ed17ec6ac9e39a4faa6ed17a16f0b57a99f04dad293779bccc1`.
-The [trust page](releases/v1.1.4/TRUST.md) supplies the tag-to-digest mapping and
-[production.json](releases/v1.1.4/production.json) supplies the singleton trust
+`sha256:c169f95ceb7fee03e239258d53b224cc41b433709ce1e97deae90c0e101e54b7`.
+The [trust page](releases/v1.1.6/TRUST.md) supplies the tag-to-digest mapping and
+[production.json](releases/v1.1.6/production.json) supplies the singleton trust
 policy for Confidential Space **261200** and Intel TDX. Authenticate the public
-source commit and mapping before using either. The proposed `v1.1.4` tag has not
+source commit and mapping before using either. The proposed `v1.1.6` tag has not
 been created by this preparation.
 
 For source and image reproduction, follow [REPRODUCE.md](REPRODUCE.md).
@@ -14,7 +14,7 @@ input gaps. `SHA256SUMS` detects file changes; it does not authenticate the publ
 
 ## Verify a running endpoint
 
-Use [customer-verify.mjs](releases/v1.1.4/customer-verify.mjs), also published at
+Use [customer-verify.mjs](releases/v1.1.6/customer-verify.mjs), also published at
 `tools/customer-verify.mjs`. It delegates evidence authentication to the installed
 CLI and requires that CLI's installed trust to equal the published policy.
 The published bundle equals the public export and both local rebuilds, but it has
@@ -31,12 +31,12 @@ page and its JSON must share that commit. Choose a new receipt path:
 ```bash
 node tools/customer-verify.mjs \
   --cli-root "$CLI_ROOT" --cli-version "$CLI_VERSION" \
-  --trust-page "$TRUST_PAGE" --public-tag v1.1.4 \
+  --trust-page "$TRUST_PAGE" --public-tag v1.1.6 \
   --endpoint https://relay.counterfactlabs.com:8443 \
-  --relay-version relay-1.1.4 \
-  --digest sha256:854eb1d13e247ed17ec6ac9e39a4faa6ed17a16f0b57a99f04dad293779bccc1 \
-  --rollback-digest sha256:854eb1d13e247ed17ec6ac9e39a4faa6ed17a16f0b57a99f04dad293779bccc1 \
-  --output /tmp/relay-114-attestation.json
+  --relay-version relay-1.1.6 \
+  --digest sha256:c169f95ceb7fee03e239258d53b224cc41b433709ce1e97deae90c0e101e54b7 \
+  --rollback-digest sha256:c169f95ceb7fee03e239258d53b224cc41b433709ce1e97deae90c0e101e54b7 \
+  --output /tmp/relay-116-attestation.json
 ```
 
 The existing verifier requires a rollback argument. This singleton policy admits

@@ -15,6 +15,11 @@ export function filesPreviewEnabled(settings: { CF_FILES_PREVIEW?: string } = pr
   return settings.CF_FILES_PREVIEW !== "0";
 }
 
+/** One switch restores result output from before completeness disclosure. */
+export function analysisCompletenessEnabled(settings: { CF_ANALYSIS_COMPLETENESS?: string }): boolean {
+  return settings.CF_ANALYSIS_COMPLETENESS !== "0";
+}
+
 export type InternalCaptureProfile = "internal-full-capture";
 
 /** Internal source captures need the full report while installed per-call releases retain their original output. */
@@ -70,11 +75,11 @@ export function readSelectionSettings(env: JobSettings = process.env, options: {
 export function readTransportSettings(env: JobSettings = process.env, options: { projectMigration?: boolean } = {}) {
   const migration = options.projectMigration === false ? undefined : env.CF_PROJECT_KEY_MIGRATION?.trim().toLowerCase();
   if (migration !== undefined && migration !== "new" && !z.uuid().safeParse(migration).success) throw new ProjectKeyMigrationError();
-  return Object.freeze({ CF_LOCAL_RELAY: env.CF_LOCAL_RELAY, CF_RELAY_DEV: env.CF_RELAY_DEV, ANTHROPIC_API_KEY: env.ANTHROPIC_API_KEY,
+  return Object.freeze({ CF_LOCAL_RELAY: env.CF_LOCAL_RELAY, CF_RELAY_DEV: env.CF_RELAY_DEV,
     CF_LATE_RESEND: lateResendEnabled(env) ? "1" : "0",
     ...(migration === undefined ? {} : { CF_PROJECT_KEY_MIGRATION: migration }),
     ...Object.fromEntries(["CF_PROJECT_KEY", "CF_LOCAL_RESULTS_KEEP", "CF_FILES_PREVIEW", "CF_CLI_TRANSPORT_ERRORS", "CF_LOCAL_RESULTS_RETRY", "CF_RELAY_URL", "CF_CONSOLE_URL", "CF_CONSOLE_TOKEN", "CF_RELAY_DEV_TRUST", "CF_RELAY_DEV_BUNDLE", "CF_RELAY_DEV_RELEASE"].filter(key => env[key] !== undefined).map(key => [key, env[key]])) }) as
-    Readonly<{ CF_FILES_PREVIEW?: string; CF_LOCAL_RELAY?: string; CF_RELAY_DEV?: string; ANTHROPIC_API_KEY?: string; CF_RELAY_URL?: string;
+    Readonly<{ CF_FILES_PREVIEW?: string; CF_LOCAL_RELAY?: string; CF_RELAY_DEV?: string; CF_RELAY_URL?: string;
       CF_CONSOLE_URL?: string; CF_CONSOLE_TOKEN?: string; CF_LATE_RESEND?: string; CF_LOCAL_RESULTS_KEEP?: string; CF_LOCAL_RESULTS_RETRY?: string; CF_CLI_TRANSPORT_ERRORS?: string;
       CF_PROJECT_KEY?: string; CF_PROJECT_KEY_MIGRATION?: string;
       CF_RELAY_DEV_TRUST?: string; CF_RELAY_DEV_BUNDLE?: string; CF_RELAY_DEV_RELEASE?: string }>;
@@ -116,7 +121,7 @@ export function captureArchitectureSettings(settings: JobSettings, transport: Pi
 
 /** Only creation fills defaults; continuation consumes its saved snapshot unchanged. */
 export function newRunSettings(caller?: JobSettings, env: JobSettings = process.env): JobSettings {
-  const inherited = Object.fromEntries(["CF_FINDING_NAME_GROUNDING", "CF_DEFINITION_PARTS", "CF_PROPOSAL_FILES"].map(name => {
+  const inherited = Object.fromEntries(["CF_FINDING_NAME_GROUNDING", "CF_DEFINITION_PARTS", "CF_PROPOSAL_FILES", "CF_FOLDER_AGENT_OWNERSHIP"].map(name => {
     const value = caller?.[name] ?? env[name] ?? "1";
     if (value !== "0" && value !== "1") throw new Error(`${name} must be 0 or 1.`);
     return [name, value];
@@ -147,6 +152,7 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
   // Older saved settings and replay recordings still contain this inert field.
   const gitignoreOutput = caller?.CF_LOCAL_GITIGNORE_OUTPUT ?? env.CF_LOCAL_GITIGNORE_OUTPUT;
   const chooseAgent = caller?.CF_CHOOSE_AGENT ?? env.CF_CHOOSE_AGENT;
+  const completeness = caller?.CF_ANALYSIS_COMPLETENESS ?? env.CF_ANALYSIS_COMPLETENESS;
   const ciFilePicking = caller?.CF_CI_FILE_PICKING ?? env.CF_CI_FILE_PICKING;
   const findingAudience = caller?.CF_FINDING_AUDIENCE ?? env.CF_FINDING_AUDIENCE;
   const mergedWording = caller?.CF_MERGED_FINDING_WORDING ?? env.CF_MERGED_FINDING_WORDING;
@@ -164,7 +170,7 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
     CF_MULTI_ENTRY: caller?.CF_MULTI_ENTRY ?? env.CF_MULTI_ENTRY,
     CF_LOCAL_IMPORT_RESOLUTION: caller?.CF_LOCAL_IMPORT_RESOLUTION ?? env.CF_LOCAL_IMPORT_RESOLUTION });
   for (const [name, value] of Object.entries({ CF_LOCAL_COMMITTED_ONLY: committedOnly, CF_LOCAL_BATCH_BLOBS: batchBlobs, CF_SECRET_PREFLIGHT: secretPreflight, CF_SECRET_TEST_SKIP: secretTestSkip,
-    CF_LOCAL_GITIGNORE_OUTPUT: gitignoreOutput, CF_CHOOSE_AGENT: chooseAgent, CF_CI_FILE_PICKING: ciFilePicking, CF_FINDING_AUDIENCE: findingAudience, CF_MERGED_FINDING_WORDING: mergedWording,
+    CF_LOCAL_GITIGNORE_OUTPUT: gitignoreOutput, CF_CHOOSE_AGENT: chooseAgent, CF_CI_FILE_PICKING: ciFilePicking, CF_ANALYSIS_COMPLETENESS: completeness, CF_FINDING_AUDIENCE: findingAudience, CF_MERGED_FINDING_WORDING: mergedWording,
     CF_RELAY_ANALYSIS: relayAnalysis, CF_COST_FINDINGS: costFindings, CF_COST_CURVE: costCurve, CF_REQUEST_ESTIMATES: requestEstimates, CF_REQUEST_FRAME_BUDGET: frameBudget, ...fixing })) {
     if (value !== undefined && value !== "0" && value !== "1") throw new Error(`${name} must be 0 or 1.`);
   }
@@ -185,6 +191,7 @@ export function newRunSettings(caller?: JobSettings, env: JobSettings = process.
     ...(secretTestSkip === undefined ? {} : { CF_SECRET_TEST_SKIP: secretTestSkip }),
     ...(gitignoreOutput === undefined ? {} : { CF_LOCAL_GITIGNORE_OUTPUT: gitignoreOutput }),
     ...(chooseAgent === undefined ? {} : { CF_CHOOSE_AGENT: chooseAgent }),
+    ...(completeness === undefined ? {} : { CF_ANALYSIS_COMPLETENESS: completeness }),
     ...(ciFilePicking === undefined ? {} : { CF_CI_FILE_PICKING: ciFilePicking }),
     ...(findingAudience === undefined ? {} : { CF_FINDING_AUDIENCE: findingAudience }),
     ...(mergedWording === undefined ? {} : { CF_MERGED_FINDING_WORDING: mergedWording }),

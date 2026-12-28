@@ -89,6 +89,6 @@ export const proposalRejectionReason = z.enum([...readRefusal.options, "coding-g
 const proposalCounts = z.strictObject({ fromProposal: count, fromRulesOnly: count, rejected: count,
   rejectedByReason: z.partialRecord(proposalRejectionReason, count) }) satisfies z.ZodType<ProposalCounts>;
 export const publicReportSchema = z.strictObject({ repoKey: string, findings: z.array(publicFinding), structures: z.array(publicStructure),
-  warnings: z.array(string), proposalCounts: proposalCounts.optional(), refusedFiles: z.array(z.strictObject({ path: string, reason: readRefusal })),
+  warnings: z.array(string), proposalCounts: proposalCounts.optional(), refusedFiles: z.array(z.strictObject({ path: string, reason: readRefusal, testFile: z.literal(true).optional() })),
   architecture: projectArchitectureSchema.optional(), limitReached: z.literal(true).optional(),
   displayOrder: z.strictObject({ defaultKeys: z.array(z.string().max(8192)).max(3), order: z.array(count).optional() }).optional() }) satisfies z.ZodType<PublicReport>;

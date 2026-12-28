@@ -26,6 +26,16 @@ export function normalizeProposalPath(path: string): string {
   return posix.normalize(path.replace(/\\/g, "/"));
 }
 
+/** Folder expansion selects paths; only named entries state a role. */
+export function namedProposalRoles(files: readonly AgentProposal["files"][number][]): ReadonlyMap<string, AgentProposal["files"][number]["role"]> {
+  const roles = new Map<string, AgentProposal["files"][number]["role"]>();
+  for (const file of files) {
+    const path = normalizeProposalPath(file.path);
+    if (file.source !== "folder" && !roles.has(path)) roles.set(path, file.role);
+  }
+  return roles;
+}
+
 // Check both path separators so a proposal has the same meaning on every host.
 const proposalFile = z.object({
     path: z.string().min(1).max(512).regex(/^(?![A-Za-z]:)(?![/\\])(?!.*(?:^|[/\\])\.\.(?:[/\\]|$))[^\p{C}\p{Zl}\p{Zp}]+$/u)

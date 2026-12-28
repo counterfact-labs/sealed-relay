@@ -1,7 +1,6 @@
 import { JobError } from "../errors";
 import type { CostEstimate } from "../data/schema";
 type Price = Readonly<{ input: number; output: number; cachedInput?: number; provider: "anthropic" | "openai" }>;
-export const DEFAULT_ANALYSIS_CAP_USD = 20;
 export const ANTHROPIC_CACHE_READ_RATE = 0.1;
 export const CACHE_WRITE_MULTIPLIERS = Object.freeze({ "5m": 1.25, "1h": 2 });
 export const PRICE_PER_MTOK: Readonly<Record<string, Price>> = Object.freeze(Object.fromEntries([
@@ -50,10 +49,12 @@ export function line(
   return { label, model, inputTokens, outputTokens, usd: estimateUsd(model, inputTokens, outputTokens, inputMultiplier) };
 }
 
-export function sumEstimate(lines: EstimateLine[], capUsd: number): CostEstimate {
-  return { lines, totalUsd: lines.reduce((total, entry) => total + entry.usd, 0), capUsd };
+export function sumEstimate(lines: EstimateLine[], capUsd?: number): CostEstimate {
+  return { lines, totalUsd: lines.reduce((total, entry) => total + entry.usd, 0), ...(capUsd === undefined ? {} : { capUsd }) };
 }
-export function overCap(estimate: CostEstimate): boolean { return estimate.totalUsd > estimate.capUsd; }
+export function overCap(estimate: CostEstimate): boolean {
+  return estimate.capUsd !== undefined && estimate.totalUsd > estimate.capUsd;
+}
 export function formatUsd(usd: number): string { return usd > 0 && usd < 0.01 ? `$${usd.toFixed(3)}` : `$${usd.toFixed(2)}`; }
 
 /* Users see prices only on the top-up page, so the refusal names no amount.
@@ -63,9 +64,10 @@ export const SPLIT_CHECK_TOO_LARGE = "The split check was skipped because it wou
 
 type CapLog = (event: { level: "warn"; code: string; counts: Record<string, number> }) => void;
 
-/** Both quote boundaries use the same cap policy and customer-facing failure. */
+/** Only rollback runs and callers with an explicit estimate cap use this refusal. */
 export function assertEstimateWithinCap(estimate: CostEstimate, log?: CapLog): void {
-  if (!overCap(estimate)) return;
-  log?.({ level: "warn", code: "analysis.over_cap", counts: { totalUsd: estimate.totalUsd, capUsd: estimate.capUsd } });
+  const capUsd = estimate.capUsd;
+  if (capUsd === undefined || !overCap(estimate)) return;
+  log?.({ level: "warn", code: "analysis.over_cap", counts: { totalUsd: estimate.totalUsd, capUsd } });
   throw new JobError("over_cap", ANALYSIS_TOO_LARGE);
 }
