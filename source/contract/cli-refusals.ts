@@ -120,6 +120,11 @@ const updateCli = plugin ? updatePlugin : "Update Counterfact: run npm install -
 // The console separates over-limit costs from version or route mismatches, so each code gets its own recovery guidance.
 const localReadFailure = "Counterfact couldn't read the selected file or folder. Check that it exists and is readable, then try again.";
 
+// When the refusal can list the files, it says how to clear them instead of pointing to the preview (CI-34).
+// Only an analysis that reads committed files needs a commit before it sees the change.
+const secretScanFilesMessage = (committed: boolean) => "The secret scan found credentials in the files below. Analysis will stop before sending anything. This analysis didn't use a run. "
+  + `The scan covers every file the analysis may read, not only the agent's files. Remove each credential, or replace it with a placeholder${committed ? ", and commit the change" : ""}. Then run the analysis again.`;
+
 export const localRefusals = {
   secret_scan_refused: "The secret scan found credentials. Analysis will stop before sending anything. This analysis didn't use a run. Run counterfact-labs analyze --preview to see the file paths and secret kinds.",
   preview_unreadable: "The saved file preview can't be read. Run the file preview again.",
@@ -211,9 +216,9 @@ export function cliRefusalMessage(code: keyof typeof cliRefusals, details?: { da
 }
 
 export class CliRefusalError extends Error {
-  constructor(readonly code: keyof typeof cliRefusals | keyof typeof localRefusals, details?: { retryAt?: number; url?: string; charged?: boolean; dailyLimit?: unknown; secretFiles?: readonly SecretFileFindings[] }) {
+  constructor(readonly code: keyof typeof cliRefusals | keyof typeof localRefusals, details?: { retryAt?: number; url?: string; charged?: boolean; dailyLimit?: unknown; secretFiles?: readonly SecretFileFindings[]; committed?: boolean }) {
     super(code === "repeat_too_soon" && details?.retryAt !== undefined ? repeatAnalysisMessage(details.retryAt, details.url, details.charged) : Object.hasOwn(localRefusals, code) ? localRefusals[code as keyof typeof localRefusals] : cliRefusalMessage(code as keyof typeof cliRefusals, details));
-    if (code === "secret_scan_refused" && details?.secretFiles?.length) this.message += `\n${secretFindingDetails(details.secretFiles)}`;
+    if (code === "secret_scan_refused" && details?.secretFiles?.length) this.message = `${secretScanFilesMessage(details.committed === true)}\n${secretFindingDetails(details.secretFiles)}`;
   }
 }
 

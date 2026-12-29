@@ -8,7 +8,7 @@ export async function bundleCustomerVerifier(sourceDirectory: string): Promise<B
   const { build } = createRequire(join(source, "package.json"))("esbuild") as typeof import("esbuild");
   const result = await build({ entryPoints: [join(source, "scripts/relay/public/customer-verify.mjs")],
     bundle: true, write: false, platform: "node", target: "node24", format: "esm", logLevel: "silent",
-    // Keep the TLS waiver beside its request; dependency license comments also stay inline.
+    // Retain dependency license notices in the standalone program.
     legalComments: "inline",
     // Keep dependency paths relative to this checkout even when its npm cache uses symlinks.
     preserveSymlinks: true, absWorkingDir: source, alias: reviewedWorkspaceAlias(source) });

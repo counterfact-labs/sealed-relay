@@ -96,7 +96,7 @@ export function projectPublicReport(report: ReportInput, refusedFiles: readonly 
       rejectedByReason: Object.fromEntries(proposalRejectionReason.options.filter(reason => report.proposalCounts!.rejectedByReason[reason] !== undefined)
         .map(reason => [reason, report.proposalCounts!.rejectedByReason[reason]])),
     } } : {}),
-    refusedFiles: refusedFiles.map(({ path, reason }) => ({ path, reason })) };
+    refusedFiles: refusedFiles.map(({ path, reason, testFile }) => ({ path, reason, ...(testFile ? { testFile } : {}) })) };
 }
 
 // A transport redaction flag cannot be discarded before evidence is consumed.

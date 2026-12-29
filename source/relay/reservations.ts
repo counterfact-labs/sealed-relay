@@ -26,6 +26,7 @@ export function createReservations(options: {
   evidence(binding: { audience: string; nonces: string[] }): Promise<string>;
   exchange(url: string, body: ReservationAction, headers: { "x-relay-attestation": string }): Promise<unknown>;
 }): Reservations & {
+  send(input: ReservationAction): Promise<unknown>;
   readStoredSyntheticProvenance(input: Extract<ReservationAction, { action: "disabled-probe-provenance" }>): Promise<ReturnType<typeof disabledProbeProvenance.parse>>;
 } {
   const endpoint = compiledBillingEndpoint();
@@ -51,6 +52,7 @@ export function createReservations(options: {
     throw new ReservationError();
   }
   return {
+    send,
     async readStoredSyntheticProvenance(input) {
       try { return disabledProbeProvenance.parse(await send(input)); } catch { throw new ReservationError(); }
     },

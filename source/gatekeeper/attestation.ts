@@ -2,6 +2,9 @@ import { createHash, verify, type KeyObject } from "node:crypto";
 import { z } from "zod";
 import { MAX_ATTESTATION_BYTES, attestationClaims, type AttestationClaims } from "../contract/attestation.ts";
 import { decodeBase64url } from "../transport/base64url.ts";
+import { AttestationError } from "./attestation-error.ts";
+
+export { AttestationError } from "./attestation-error.ts";
 
 export type TrustedIssuer = {
   issuer: string;
@@ -11,6 +14,7 @@ export type TrustedIssuer = {
 /** Development startup only. Production uses production-attestation.ts and a fresh socket binding. */
 export type AttestationPolicy = {
   allowDevelopment: boolean;
+  certificate: string;
   imageDigests: readonly string[];
   developmentIssuer?: TrustedIssuer;
 };
@@ -18,10 +22,6 @@ export type AttestationPolicy = {
 export function attestationPolicy(settings: Readonly<Record<string, string | undefined>>,
   trust: Omit<AttestationPolicy, "allowDevelopment">): AttestationPolicy {
   return { ...trust, allowDevelopment: settings.CF_RELAY_DEV === "1" };
-}
-
-export class AttestationError extends Error {
-  override name = "AttestationError";
 }
 
 const tokenHeader = z.object({

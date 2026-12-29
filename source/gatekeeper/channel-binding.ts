@@ -1,16 +1,11 @@
 import { PRODUCTION_EVIDENCE_VERSION, RELAY_CHANNEL_AUDIENCE, attestationChallenge } from "../contract/attestation.ts";
 import { AttestationError } from "./attestation.ts";
+import { encodeChannelExporter } from "./channel-exporter.ts";
+
+export { encodeChannelExporter } from "./channel-exporter.ts";
 
 export type EvidenceBinding = { audience: string; nonces: readonly string[] };
 export type ChannelBinding = { exportedKeyMaterial: Uint8Array; challenge: string };
-
-/** The channel and health protocols encode the same actual socket material. */
-export function encodeChannelExporter(exportedKeyMaterial: Uint8Array): string {
-  if (!(exportedKeyMaterial instanceof Uint8Array) || exportedKeyMaterial.byteLength !== 32) {
-    throw new AttestationError("Invalid production attestation channel binding");
-  }
-  return Buffer.from(exportedKeyMaterial).toString("base64url");
-}
 
 /** Both peers supply bytes from their actual TLS socket; the transport owns freshness and socket reuse. */
 export function channelEvidenceBinding(binding: ChannelBinding): EvidenceBinding {

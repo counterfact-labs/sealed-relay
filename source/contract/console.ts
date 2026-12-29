@@ -67,8 +67,9 @@ export type CiBaseline = z.infer<typeof ciBaselineSchema>;
 export const ciResultSchema = z.strictObject({
   agentName: ciAgentName, mode: z.enum(["compare", "record"]), ref: ciRef,
   comparison: z.enum(["compared", "no_baseline", "recorded", "superseded"]), baseline: ciBaselineRefSchema.nullable(),
+  // headline and ifLeft match a current finding's fields, so the PR reply can show "If left" for fixed findings too (CI-41).
   fixedFindings: z.array(z.strictObject({ id: uuid, title: z.string(), file: z.string().nullable(), line: z.number().int().nullable(),
-    severity: z.string().nullable(), explanation: z.string() })).optional(),
+    severity: z.string().nullable(), explanation: z.string(), headline: z.string().optional(), ifLeft: z.string().optional() })).optional(),
 });
 export type CiResult = z.infer<typeof ciResultSchema>;
 
@@ -121,6 +122,13 @@ export const runsViewSchema = z.strictObject({
 });
 export type RunsView = z.infer<typeof runsViewSchema>;
 
+/**
+ * The console adds this sentence to the saved receipt and status of an account's last run for CLIs from 0.4.2.
+ * The CLI prints its own runs line, so it accepts the sentence and does not repeat it; a strict schema without it
+ * discarded the saved receipt, so CI reported no findings and no comparison for a paid run (CI-16).
+ */
+const runNoticeSchema = z.string().min(1).max(4096);
+
 export const consoleStatusSchema = z.strictObject({
   reservationId: uuid, checkId: uuid, projectId: uuid,
   state: z.enum(["quoted", "reserved", "closing", "closed", "expired"]),
@@ -131,7 +139,7 @@ export const consoleStatusSchema = z.strictObject({
   findings: numberedFindingsSchema.optional(), ci: ciResultSchema.optional(),
   newFindingIds: z.array(uuid).max(RESULT_CHECK_LIMITS.findings).optional(),
   fixedFindingIds: z.array(uuid).max(RESULT_CHECK_LIMITS.findings).optional(),
-  runs: runsViewSchema.optional(),
+  runs: runsViewSchema.optional(), runNotice: runNoticeSchema.optional(),
   quoteId: z.string().min(1).max(256).optional(), priceMicro: money.nullable(), providerBudgetMicro: money,
   expiresAt: z.iso.datetime(), absoluteExpiresAt: z.iso.datetime().nullable(),
   deadlineClassification: z.enum(["caller_timeout", "our_deadline_failure"]).nullable(),
@@ -153,7 +161,7 @@ export const consoleIntakeResultSchema = z.strictObject({
   findings: numberedFindingsSchema.optional(), ci: ciResultSchema.optional(),
   newFindingIds: z.array(uuid).max(RESULT_CHECK_LIMITS.findings).optional(),
   fixedFindingIds: z.array(uuid).max(RESULT_CHECK_LIMITS.findings).optional(),
-  settlement: z.enum(["unheld", "held", "charged", "released"]).optional(),
+  settlement: z.enum(["unheld", "held", "charged", "released"]).optional(), runNotice: runNoticeSchema.optional(),
 }).refine(matchingFindingNumbers);
 export type ConsoleIntakeResult = z.infer<typeof consoleIntakeResultSchema>;
 
