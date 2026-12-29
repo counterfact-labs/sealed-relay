@@ -30,3 +30,11 @@ c54f27f960d5c796fa671efad712fe8fa39e40f0:reproduction.json:generic-api-key:18
 c54f27f960d5c796fa671efad712fe8fa39e40f0:reproduction.json:generic-api-key:127
 # SHA-256 of the encrypted model credential (modelCredentialSha256), not a secret.
 c54f27f960d5c796fa671efad712fe8fa39e40f0:reproduction.json:generic-api-key:134
+# Cloud KMS ciphertext of the engine bundle data key (wrappedKey), not a secret.
+c38f6e87698a872e58d6819f17f49ed4e11854b0:releases/v1.1.7/engine-sealed.json:generic-api-key:1
+# SHA-256 of the encrypted model-credential.enc file, not a secret.
+c38f6e87698a872e58d6819f17f49ed4e11854b0:releases/v1.1.7/reproduction-result.json:generic-api-key:14
+# SHA-256 of the encrypted model-credential.enc file, not a secret.
+c38f6e87698a872e58d6819f17f49ed4e11854b0:releases/v1.1.7/reproduction-result.json:generic-api-key:32
+# Cloud KMS ciphertext of the bundle data key (wrappedKey), not a secret.
+c38f6e87698a872e58d6819f17f49ed4e11854b0:releases/v1.1.7/sealed.json:generic-api-key:1380

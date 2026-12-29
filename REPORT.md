@@ -84,6 +84,13 @@ No Semgrep or CodeQL waiver is added for 1.1.7; existing release waivers remain 
 CodeQL is unavailable locally, so `js/disabling-certificate-validation` and
 `js/bad-code-sanitization` were not run. No CodeQL result is claimed.
 
+Gitleaks v8.30.1 initially reported four nonsecret branch-range matches: two
+Cloud KMS wrapped keys and the encrypted credential file hash in each image-build
+result. Four exact commit/path/rule/line fingerprints are added to `.gitleaksignore`,
+as for earlier releases; the subsequent branch-range scan reports zero leaks.
+These fingerprints bind the reviewed branch commit and must be rescanned after
+any history rewrite. No historical entry is changed.
+
 ## Upstream runtime and verifier tests
 
 The export contains the runtime/build import closure, so upstream tests are
