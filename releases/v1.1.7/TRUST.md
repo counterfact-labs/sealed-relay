@@ -21,8 +21,13 @@ directory. Reproduction needs their ciphertext only.
 | Build context SHA-256 | `58dae6a34d4c4ff5442bc8aefd3c53c0b6c85445346179f389f210d2772a4528` |
 
 This is the release mapping for 1.1.7. Existing mappings remain in
-[1.1.0](../v1.1.0/TRUST.md), [1.1.1](../v1.1.1/TRUST.md), [1.1.2](../v1.1.2/TRUST.md), [1.1.3](../v1.1.3/TRUST.md), and [1.1.4](../v1.1.4/TRUST.md).
-Relay 1.1.6 ran in production from December 28 to December 29, 2026. Its verification inputs are not published because its customer verifier disabled TLS certificate validation. Relay 1.1.7 replaced it on December 29, 2026 at 00:27 UTC. Relay 1.1.5 was built but never deployed.
+[1.1.0](../v1.1.0/TRUST.md), [1.1.1](../v1.1.1/TRUST.md),
+[1.1.2](../v1.1.2/TRUST.md), [1.1.3](../v1.1.3/TRUST.md), and
+[1.1.4](../v1.1.4/TRUST.md).
+Relay 1.1.6 ran in production from December 28 to December 29, 2026. Its verification
+inputs are not published because its customer verifier disabled TLS certificate
+validation. Relay 1.1.7 replaced it on December 29, 2026 at 00:27 UTC. Relay 1.1.5
+was built but never deployed.
 The retained endpoint receipt, recorded December 29, 2026 at 00:35 UTC, names D
 as the production image; it is not fresh attestation evidence.
 The retained publication record reports two equal images at D.

@@ -17,14 +17,16 @@ input gaps. `SHA256SUMS` detects file changes; it does not authenticate the publ
 Use [customer-verify.mjs](releases/v1.1.7/customer-verify.mjs), also published at
 `tools/customer-verify.mjs`. It delegates evidence authentication to the installed
 CLI and requires that CLI's installed trust to equal the published policy.
-The published bundle is built from engine source `b70e63280debae0659344551afce1be3f634700b`
-and equals the runtime-source export and both local rebuilds. The source and bundle
+The published bundle is built from engine source `b70e63280debae0659344551afce1be3f634700b`.
+That source and the runtime source have identical verifier source, and the bundle
+equals both local rebuilds. The source and bundle
 hashes are recorded in [INPUTS.md](releases/v1.1.7/INPUTS.md). It has not been
 live-validated for this publication.
 A CLI that still trusts both old and replacement images will fail that equality
-check. No matching published CLI version is asserted here. Supply `CLI_ROOT`
-and `CLI_VERSION` for a CLI with the exact reviewed policy; do not edit an
-installed CLI's policy to make the comparison pass.
+check. CLI 0.4.18 (`@counterfact-labs/cli@0.4.18`) is the published CLI whose
+installed trust names only the 1.1.7 image. Supply `CLI_ROOT` and `CLI_VERSION`
+for that CLI or another with the exact reviewed policy; do not edit an installed
+CLI's policy to make the comparison pass.
 
 After this release page and adjacent JSON have been published, set `TRUST_PAGE`
 to the raw page URL at the immutable metadata commit you authenticated. The

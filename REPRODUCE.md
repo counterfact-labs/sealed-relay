@@ -61,6 +61,10 @@ Create a local JSON file **outside the clean snapshot**, for example
 }
 ```
 
+Replace `/absolute/compiler-root` above with the directory containing `LOADER`
+in [`tools/native-compiler.py`](tools/native-compiler.py), without the trailing
+`ld.so` filename or NUL terminator. The pinned compiler requires that exact root.
+
 The first six values are local **file references**, not downloaded production
 evidence. The public driver does not open these six paths: they satisfy the
 release schema only, so their parent directory and files need not exist.
@@ -92,12 +96,12 @@ either returned fingerprint to a release pin. More fundamentally, the five
 compiler ELF executables embed an absolute loader path as their interpreter.
 Those bytes are covered by `compilerSha256` (for `bin/gcc`) and `sysrootSha256`
 (for the complete tree). The native verifier also requires that interpreter to
-equal `<nativeCompilerRoot>/ld.so`. Consequently the release compiler must run at that fixed root, possibly mounted
-there inside a disposable Linux environment. Replace the example compiler root
-above with the fixed root documented in the authenticated
-[1.1.4 compiler instructions](https://github.com/counterfact-labs/sealed-relay/blob/1de3b0a/REPRODUCE.md#reproducer-owned-paths). Choosing another root and repatching the executables changes the
-required hashes. This change preserves all hashed source/compiler bytes and
-release pins; it does not remove that embedded-path constraint.
+equal `<nativeCompilerRoot>/ld.so`. Consequently the release compiler must run at
+the directory containing `LOADER` in `tools/native-compiler.py`, possibly mounted
+there inside a disposable Linux environment. Choosing another root and repatching
+the executables changes the required hashes. This change preserves all hashed
+source/compiler bytes and release pins; it does not remove that embedded-path
+constraint.
 
 ### Native compiler from Ubuntu archives
 
@@ -184,9 +188,10 @@ sysrootSha256  ff44200dda5f981950db6a65cf8e3f7a51677c96fbe1fc9e41520fee144fa035
 modes and content hashes, with NUL separators. Symlinks and set-ID files are
 refused. Timestamps and the outer directory name are omitted, but the embedded
 interpreter bytes remain covered. No release hash is adjusted after a mismatch.
-After both checks pass, install or mount the tree at the fixed compiler root
-above; the image driver independently verifies the tree and executable closure
-before compilation. Merely matching the GCC version string is insufficient.
+After both checks pass, install or mount the tree at the directory containing
+`LOADER` in `tools/native-compiler.py`; the image driver independently verifies
+the tree and executable closure before compilation. Merely matching the GCC
+version string is insufficient.
 
 ### Container tools
 

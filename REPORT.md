@@ -32,10 +32,8 @@ Engine source P is `b70e63280debae0659344551afce1be3f634700b`; the signed engine
 identifies relay 1.1.7 and relay core 0.9.2. Bundle version is `2026-12-28.1`.
 
 `export-v11.sh` at R performed its locked dependency install, 11 reproduction tests,
-and two independent runtime rebuilds matching upstream byte for byte. The first
-attempt rolled back its final tree swap at a sandbox mount; the unchanged exporter
-then completed in a temporary destination without those mounts. Published
-`source/`, licenses and notices equal that completed export. Its runtime closure
+and two independent runtime rebuilds matching upstream byte for byte. Published
+`source/`, licenses and notices equal that export. Its runtime closure
 contains 210 first-party inputs, its build closure contains 70, and the combined
 source set including explicit roots contains 255 files.
 
@@ -84,45 +82,197 @@ No Semgrep or CodeQL waiver is added for 1.1.7; existing release waivers remain 
 CodeQL is unavailable locally, so `js/disabling-certificate-validation` and
 `js/bad-code-sanitization` were not run. No CodeQL result is claimed.
 
-Gitleaks v8.30.1 initially reported four nonsecret branch-range matches: two
-Cloud KMS wrapped keys and the encrypted credential file hash in each image-build
-result. Four exact commit/path/rule/line fingerprints are added to `.gitleaksignore`,
-as for earlier releases; the subsequent branch-range scan reports zero leaks.
-These fingerprints bind the reviewed branch commit and must be rescanned after
-any history rewrite. No historical entry is changed.
+Gitleaks v8.30.1 reported four nonsecret matches in the retained publication history:
+two Cloud KMS wrapped keys and the encrypted credential file hash in each
+image-build result. Four exact commit/path/rule/line fingerprints are added to
+`.gitleaksignore`, as for earlier releases. They bind retained publication commit
+`c38f6e87698a872e58d6819f17f49ed4e11854b0`, the first commit of this branch. A scan
+of the branch range from `main` reports no leaks with these entries. A squash merge
+gives the values a new commit ID, so the push scan on `main` can report the same four
+matches again, as it did after #14. No historical entry is changed.
 
 ## Upstream runtime and verifier tests
 
 The export contains the runtime/build import closure, so upstream tests are
-referenced here instead of adding them to `source/`. Focused tests run in a private
-archive of exact R with a locked install and the core/setup packages built.
-All the corresponding test source files are identical at P and R. The run covers
-the 13 files named in PR #15's review fix as well as 1.1.7's TLS runtime and verifier
-changes: 37 files, 1,004 tests, 1,003 passing, zero failures, one skipped because
-IPv6 loopback is unavailable.
+referenced here instead of adding them to `source/`. The publication test run
+used a private archive of exact R with a locked install and the core/setup
+packages built: 39 files, 1,035 tests, 1,034 passing, zero failures, one skipped
+because IPv6 loopback is unavailable. The 1.1.6 and 1.1.7 test files named below
+are present at R; the publication run covered the 13 files for 1.1.6 and 24
+contract, gatekeeper, runtime and verifier files for 1.1.7, plus the two reservation
+transport test files.
 
-- Cost caps, proposal roles/context, settings, public reports and CLI output:
-  `packages/core/src/llm/cost.test.ts`, `packages/core/src/stages/estimate.test.ts`,
-  `packages/core/src/contracts/{agent-proposal,analysis-context,public-report}.test.ts`,
-  `packages/core/src/settings.test.ts`, `adapters/{settings,analysis-results}.test.ts`,
-  `cli/{relay-check,ci-end-to-end,json-output,incomplete-analysis}.test.ts`, and
-  `contract/relay-start-settings.test.ts` (the PR #15 set).
-- TLS bindings, schemas, hostnames, and release compatibility:
-  `contract/{health-binding-value,relay-binding-constants,tls-identity-binding-value,cli-version,messages}.test.ts`,
-  `gatekeeper/{attestation-error,channel-exporter,relay-tls,connection,console,attestation}.test.ts`,
-  and `gatekeeper/trust/cloud-destination.test.ts`. These cover SAN/SPKI binding,
-  wrong leaf/hostname/TLS policy rejection before source transfer, malformed identity
-  records, readonly `tlsNames`, and attestation compatibility.
-- TLS publication and runtime: `relay/{production-config,tls,tls-identity,production-startup.tls,runtime,channel,server}.test.ts`.
-  These cover publication before listen, refresh/backoff and health margin,
-  seven-day retirement with connection draining, cancellation and receipt flushing,
-  and channel/health handling.
-- Maintained and bundled verifier:
-  `scripts/relay/public/customer-verify{,.tls,-environment,-cli}.test.ts` and
-  `scripts/relay/public/customer-verifier-bundle.test.ts`. These cover unpublished
-  certificates, the exact leaf even with the same key/hostname, invalid or expired
-  TLS records, image mismatch, wrong digest, trust/environment/CLI checks, explicit
-  staging tunnels, and bundle size/no-zod/no-code-generation/TLS-validation assertions.
+### Retained 1.1.4 coverage
+
+These modules are unchanged from 1.1.4 and equal their upstream copies at R.
+The named upstream tests remain present. The native harnesses
+(`relay/native/engine-control-harness.c`, `engine-resource-control-harness.c`, and
+`engine-resources.test.c.txt`) include the `.c` files directly. These historical
+tests were not rerun for this publication.
+
+- `transport/private-carrier.ts` (`sealPrivateCarrier`, `openPrivateCarrier`):
+  `transport/private-carrier.test.ts`. "private carriers use fresh hybrid
+  encryption bound to the reviewed recipient and exact challenge" checks the
+  round trip and refuses a changed `bindingSha256`, a changed `recipientSha256`, a
+  modified ciphertext, a zeroed tag, and a binding with a different nonce set.
+  "recipient pins reject private, noncanonical, weak and mismatched public keys"
+  refuses a wrong recipient key. "private carriers require a full GCM tag and
+  nonempty authenticated ciphertext" refuses truncated tags and empty ciphertext,
+  and "maximum staging tokens and escaped report bytes fit in one authenticated
+  carrier" checks the size limit. The envelope schema has
+  `contract/private-carrier.test.ts`.
+- `relay/native/engine-spawner.c`: `relay/native/engine-spawner.test.ts` ("the
+  fixed control wire refuses malformed packets and extra descriptors") and
+  `relay/native/engine-resources.test.ts` ("the native spawner gates exec on
+  placement, reuses only reaped slots and contains a child loss").
+- `relay/native/engine-resources.c`: `relay/native/engine-resources.test.ts`,
+  including "staging resource observations reject malformed counters and count
+  newline-separated slot members", "staging snapshot failures and out-of-policy
+  slots leave the native spawner and siblings usable", and "staging placement
+  contains a dead child while live-child and resource-integrity failures remain
+  fatal".
+- `relay/staging-native-acceptance.ts`: `relay/staging-native-acceptance.test.ts`,
+  including "the fixed schedule refuses single-slot and changed policy inputs
+  before any spawn", "malformed hardened-child observations close all created
+  children and cannot produce a report", and "a failed native controller snapshot
+  closes the child before returning a fixed refusal".
+- `packages/core/src/conventions/content-secrets.ts`:
+  `packages/core/src/conventions/content-secrets.test.ts`, including "environment
+  reference placeholders require uppercase names", "a whole GitHub Actions context
+  reference is a placeholder and an expression with a literal is not", and
+  "finding collection handles unordered matches, duplicate kinds and line
+  boundaries".
+- `transport/sts.ts`: `transport/sts.test.ts`, including "only HTTP 400 or 403
+  with the exact expected condition refusal counts", "curl returns only the status
+  and classification, dropping access tokens and response text", and "OIDC
+  authentication refuses HTTP success without a valid credential and suppresses
+  all private errors".
+
+### Changes carried from 1.1.6
+
+Each module below equals its upstream copy at R. The 13 named test files are
+included in the publication run above. These changes cover explicit cost caps,
+proposal context, saved reports, settings and CLI output.
+
+- `packages/core/src/llm/cost.ts` (`sumEstimate`, `overCap`, `assertEstimateWithinCap`,
+  with no default cap): `packages/core/src/llm/cost.test.ts` ("estimates without a
+  caller cap remain informational above both dollar limits" and "an estimate within
+  an explicit cap remains usable after checking the cap") and
+  `packages/core/src/stages/estimate.test.ts` ("an estimate above twenty dollars
+  proceeds unless the previous limits are selected" and "an explicit estimate cap
+  refuses with the no-amount sentence").
+- `contract/cli-refusals.ts` (the secret-scan message with listed files):
+  `cli/relay-check.test.ts`, "a credential outside Git is named without asking for
+  a commit" and "a credential outside the proposed agent files is named, with how
+  to fix it".
+- `contract/console.ts` (`runNotice` and a fixed finding's `headline` and
+  `ifLeft`): `cli/ci-end-to-end.test.ts`, "a last-run notice in the saved receipt
+  keeps the CI comparison and findings in the JSON line", and
+  `cli/json-output.test.ts`, "a fixed finding".
+- `packages/core/src/contracts/agent-proposal.ts` (`namedProposalRoles`):
+  `packages/core/src/contracts/agent-proposal.test.ts`, "only named proposal
+  entries assign explicit roles, with normalized paths and first entry precedence".
+- `packages/core/src/contracts/analysis-context.ts` (`proposalOrigin` refinement):
+  `packages/core/src/contracts/analysis-context.test.ts`, "the preparation context
+  carries config origin only alongside a proposal".
+- `packages/core/src/contracts/public-report-schema.ts` and `public-report.ts`
+  (`refusedFiles[].testFile`): `packages/core/src/contracts/public-report.test.ts`,
+  "public reports preserve deliberate test skips through projection and schema
+  validation", and `adapters/analysis-results.test.ts`, "previous analysis omits
+  local test markers without changing the saved report".
+- `packages/core/src/settings.ts`, `packages/core/src/contracts/relay-analysis.ts`
+  and `adapters/settings.ts` (`CF_ANALYSIS_COMPLETENESS`, `CF_FOLDER_AGENT_OWNERSHIP`,
+  and startup settings without a provider key): `adapters/settings.test.ts`
+  ("completeness output switch is validated and captured without reaching engine
+  requests or scope identity", "new runs reject invalid grounding, definition,
+  folder ownership and proposal disclosure choices after caller precedence", and
+  "startup captures relay transport without reading provider credentials"),
+  `packages/core/src/settings.test.ts` ("folder ownership uses the saved choice
+  across engine handoffs and stays out of model requests"),
+  `cli/incomplete-analysis.test.ts` ("disabling completeness saves the old findings
+  JSON for test credentials and oversized files"), and
+  `contract/relay-start-settings.test.ts`.
+
+### Changes in 1.1.7
+
+Each module below equals its upstream copy at R. The maintained verifier also
+equals P. The mappings identify the tests for each change, including reservation
+transport coverage.
+
+- `contract/attestation.ts`, `contract/relay-hostnames.ts`, and
+  `relay/production-config.ts`: `relay/production-config.test.ts`, including
+  "startup TLS names come from reviewed production or staging facts" and
+  "generated release facts may declare tlsNames as a readonly literal".
+  `contract/tls-identity-binding-value.test.ts` checks the certificate, hostname
+  and bounded token schema shared by the reservation and public record.
+- `contract/health-binding.ts` and `contract/health-binding-value.ts`:
+  `contract/health-binding-value.test.ts`, including "the validated health
+  calculation and validating entry agree on every fact and TLS exporter".
+  This covers the unchanged nonce vector and canonical key order.
+- `contract/relay-binding-constants.ts` and `transport/tls-exporter.ts`:
+  `contract/relay-binding-constants.test.ts` checks the shared health audience
+  and exporter label; `relay/channel.test.ts` exercises evidence on real TLS
+  sockets, including "the relay refuses TLS 1.2 before issuing attestation or
+  accepting source".
+- `contract/messages.ts` and `contract/tls-identity-binding-value.ts`:
+  `contract/messages.test.ts` and `contract/tls-identity-binding-value.test.ts`
+  cover the public wire contract, certificate SPKI binding, bounded identity
+  records and a standalone build without zod or runtime code generation.
+- `gatekeeper/attestation.ts` and `gatekeeper/attestation-error.ts`:
+  `gatekeeper/attestation.test.ts` and `gatekeeper/attestation-error.test.ts`
+  check development attestation compatibility and shared error class identity.
+- `gatekeeper/channel-binding.ts` and `gatekeeper/channel-exporter.ts`:
+  `gatekeeper/channel-exporter.test.ts` checks unchanged base64url encoding,
+  length/type rejection and error identity; `gatekeeper/connection.test.ts`,
+  `gatekeeper/console.test.ts`, and `gatekeeper/relay-tls.test.ts` check
+  authenticated connections, including refusal of a different trusted leaf
+  before requesting exporter attestation.
+- `gatekeeper/trust/cloud-destination.ts`, `gatekeeper/trust/identity.ts`, and
+  `gatekeeper/trust/release.ts`: `gatekeeper/trust/cloud-destination.test.ts`,
+  "release schemas and relay identity share the frozen cloud destination".
+- `relay/tls.ts`: `relay/tls.test.ts`, including "production TLS generation
+  requires explicit DNS names", "workload certificates carry every compiled
+  DNS name and the hash of their SPKI DER", and "Node validates the workload
+  leaf as its sole CA and refuses the wrong name or a different key".
+- `relay/tls-identity.ts`: `relay/tls-identity.test.ts` covers initial publication,
+  refresh/backoff, health expiry margins and retirement before certificate expiry.
+- `relay/production-startup.ts`: `relay/production-startup.tls.test.ts`, including
+  "startup publishes its exact TLS certificate before constructing or listening
+  on the server" and "startup drains calls, flushes receipts and closes resources
+  before exiting seven days before certificate expiry".
+- `relay/handle.ts`: `relay/runtime.test.ts`, "draining refuses new paid calls,
+  waits for an active call and leaves failed usage and delivery receipts flushable";
+  `relay/production-startup.tls.test.ts`, "retirement cancels a stalled paid call
+  and persists its resulting usage before exit". These cover tracking active
+  calls, shutdown cancellation and the separate receipt flush.
+- `relay/reservations.ts`: `relay/production-reservations.test.ts` exercises the
+  exposed `send` method with a TLS identity action and action-bound evidence;
+  `relay/reservations.test.ts` covers compiled billing destinations, bounded
+  evidence and stable receipt retry identities.
+- `relay/server.ts`: `relay/server.test.ts`, including "production serves
+  validated TLS 1.3 using startup credentials without a host OpenSSL executable"
+  and "production accepts startup TLS and still refuses mismatched keys and
+  development handlers"; `relay/channel.test.ts` covers channel/health handling.
+- `source/scripts/relay/public/customer-verify.mjs`, bundled as
+  `tools/customer-verify.mjs` and `releases/v1.1.7/customer-verify.mjs`:
+  `scripts/relay/public/customer-verify.test.ts`,
+  `scripts/relay/public/customer-verify.tls.test.ts`,
+  `scripts/relay/public/customer-verify-environment.test.ts`, and
+  `scripts/relay/public/customer-verify-cli.test.ts` cover unpublished or
+  different certificates, invalid/expired TLS records, wrong images/digests,
+  trust policy equality and explicit staging tunnels.
+  `scripts/relay/public/customer-verifier-bundle.test.ts` covers the bundle's
+  size, dependency boundary and enabled certificate validation.
+
+`contract/cli-version.ts`, `relay/production-release.ts`, the package manifests,
+and `scripts/source-boundary.ts` change version constants, release pins and
+closure lists. `contract/cli-version.test.ts`, the runtime-only check and the
+two-image check cover them. `tools/customer-verifier-bundle.ts` changes only its
+license-notice comment; both image builds rebuilt the bundle and matched its hash.
+
+A replay of the two TLS name tests against 1.1.4's `relay/tls.ts` fails both with
+assertion errors; against R's implementation it passes both. Upstream development
+test-first logs are not available.
 
 ## Public reproduction and publication gaps
 

@@ -13,8 +13,14 @@ unchanged from the public export, and this snapshot reproduced the release image
 locally with only reproducer-owned paths supplied. The exact compiler rebuilds
 from a dated public Ubuntu snapshot with both hashes matching. Earlier releases
 keep their own pages under `releases/`. See the explicit gaps in REPRODUCE.md.
-Relay 1.1.6 ran in production from December 28 to December 29, 2026. Its verification inputs are not published because its customer verifier disabled TLS certificate validation. Relay 1.1.7 replaced it on December 29, 2026 at 00:27 UTC. Relay 1.1.5 was built but never deployed.
 
-The 1.1.7 verifier validates the attested TLS certificate, pins that certificate
-as its CA, and keeps TLS certificate validation enabled. Its bundle contains no zod.
+Relay 1.1.6 ran in production from December 28 to December 29, 2026. Its verification
+inputs are not published because its customer verifier disabled TLS certificate
+validation. Relay 1.1.7 replaced it on December 29, 2026 at 00:27 UTC.
+
+Relay 1.1.5 was built but never deployed.
+
+The 1.1.7 verifier pins the attested TLS certificate as its CA and validates the
+certificate presented by the connection.
+
 See [NOTICE.md](NOTICE.md) for attribution.
