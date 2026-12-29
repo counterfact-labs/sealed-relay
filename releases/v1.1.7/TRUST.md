@@ -37,7 +37,7 @@ publication steps; no such identity is invented here.
 
 The client policy, [production.json](production.json), is copied byte for byte from the retained
 production trust file. It admits only D and the production subject. It admits no
-previous image and makes no claim to match a currently published CLI version.
+previous image. Published CLI 0.4.18 installs the same file byte for byte.
 The [customer verifier](customer-verify.mjs) is built from engine source P,
 `b70e63280debae0659344551afce1be3f634700b`, and equals R's public export.
 Its source and bundle hashes are in [INPUTS.md](INPUTS.md). It validates the attested

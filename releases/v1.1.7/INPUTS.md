@@ -74,7 +74,7 @@ The `--local-paths` helper fills these only in private output metadata, as
 Compiler pins equal 1.1.2's. The confirmed Ubuntu snapshot reconstruction was not
 repeated for this preparation; the local run used the retained compiler at its
 fixed embedded interpreter root. No tag or immutable metadata URL is created by
-this preparation. No currently published CLI trust match or fresh endpoint
-attestation is asserted. The rollout handoff records replacement at December 29,
+this preparation. The trust file installed by published CLI 0.4.18 is byte for
+byte equal to `production.json`. No fresh endpoint attestation is asserted. The rollout handoff records replacement at December 29,
 2026 at 00:27 UTC; `swapped-vm.json` identifies the replacement digest but has no
 timestamp. No private key or plaintext credential is needed for offline reproduction.

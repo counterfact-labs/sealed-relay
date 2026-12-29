@@ -65,7 +65,9 @@ Claude review guard tests pass 181/181. The runtime-only command rebuilds both
 runtime bundles matching `relay-1.1.7`. The export's two builds and the separate
 two-image check above also pass.
 
-The clean public inventory contains 339 `SHA256SUMS` entries. Complete added or
+The published customer verifier TLS tests in `tools/customer-verify.test.ts` pass 10/10.
+
+The clean public inventory contains 340 `SHA256SUMS` entries. Complete added or
 changed files, added diff lines, and the decoded credential ciphertext are scanned
 with the exported credential-detection owner, with zero findings and no private
 operator paths. No source redaction was needed.
@@ -263,6 +265,8 @@ transport coverage.
   trust policy equality and explicit staging tunnels.
   `scripts/relay/public/customer-verifier-bundle.test.ts` covers the bundle's
   size, dependency boundary and enabled certificate validation.
+  `tools/customer-verify.test.ts` exercises the published bundle with local TLS
+  fixtures, staging override gates and the health identity's image digest.
 
 `contract/cli-version.ts`, `relay/production-release.ts`, the package manifests,
 and `scripts/source-boundary.ts` change version constants, release pins and
@@ -281,8 +285,10 @@ reconstruction was not repeated here. The retained compiler must run at its fixe
 embedded interpreter root. Seven operator paths remain `null` in public metadata;
 [REPRODUCE.md](REPRODUCE.md) explains external path provisioning.
 
-No tag or immutable metadata URL is created by this preparation. No published CLI
-trust match or fresh endpoint attestation is asserted. The retained endpoint
+No tag or immutable metadata URL is created by this preparation. The trust file
+installed by published CLI 0.4.18 is byte for byte equal to
+[production.json](releases/v1.1.7/production.json). No fresh endpoint attestation
+is asserted. The retained endpoint
 receipt names D but does not authenticate a current connection; customers still
 need the [connection-bound check](VERIFY.md). The [CLI proposal](releases/v1.1.7/VERIFY-PROPOSAL.md)
 adds no CLI feature in this publication.
