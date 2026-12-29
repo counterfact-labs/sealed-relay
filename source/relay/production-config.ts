@@ -1,3 +1,4 @@
+import { REVIEWED_RELAY_HOSTNAMES, STAGING_RELAY_HOSTNAME } from "../contract/relay-hostnames.ts";
 import { RELAY_PORT } from "../contract/messages.ts";
 import { createHash, createPublicKey } from "node:crypto";
 import { isIP } from "node:net";
@@ -8,6 +9,7 @@ import { hash } from "../gatekeeper/trust/schema.ts";
 import { enginePin, matchEngineKeyPolicy } from "../contract/engine.ts";
 import { ENGINE_CHANNEL_ADDON_PATH } from "./engine-control.ts";
 import { carrierRecipient } from "../transport/private-carrier";
+import { tlsDnsName } from "../contract/attestation.ts";
 
 export type ProductionEnginePin = z.infer<typeof enginePin>;
 
@@ -15,6 +17,9 @@ declare const __RELAY_BILLING_PROFILE__: string | undefined;
 declare const __RELAY_STAGING_BILLING_ENDPOINT__: string | undefined;
 
 export const billingProfile = z.enum(["production", "staging"]);
+export function tlsNamesFor(profile: unknown = "production", hostname: unknown = REVIEWED_RELAY_HOSTNAMES.primary): string[] {
+  return billingProfile.parse(profile) === "staging" ? [STAGING_RELAY_HOSTNAME] : [z.enum(Object.values(REVIEWED_RELAY_HOSTNAMES)).parse(hostname)];
+}
 const productionBillingEndpoint = "https://app.counterfactlabs.com/api/cli/relay-reservations";
 
 /** Only reviewed release inputs choose a console; host settings never supply an address. */
@@ -128,6 +133,7 @@ const releaseFacts = z.object({
   signingKeySha256: hash, audience: z.string(), tokenAudience: z.string(), bundleKey: nonempty, modelKey: nonempty,
   credentialKeyVersion: nonempty, expectedModelKeyVersion: nonempty, ciphertextSha256: hash,
   workloadPolicy, workloadPolicySha256: hash, trustValuesSha256: hash, billingProfile: billingProfile.optional(),
+  tlsNames: z.array(tlsDnsName).length(1).readonly().optional(),
   stagingEvidenceRecipient: carrierRecipient.optional(), stagingNativeAcceptance: z.literal(true).optional(),
   stagingNativePolicySha256: hash.optional(),
   // Release tooling may inspect historical facts; executable startup separately requires this pin.
@@ -138,6 +144,7 @@ export type ProductionReleaseFacts = Omit<z.infer<typeof releaseFacts>, "workloa
 type ProductionReleaseInput = Omit<ProductionReleaseFacts, "workloadPolicy"> & { workloadPolicy: unknown };
 type StartupDestinations = {
   bundlePath: string; enginePath: string; modelCredentialPath: string; providerAddress: string; billingEndpoint: string; port: number;
+  tlsNames: string[];
 };
 
 export function validateWorkloadKeyPair(value: { bundleKey: string; modelKey: string }) {
@@ -149,6 +156,8 @@ export function validateWorkloadKeyPair(value: { bundleKey: string; modelKey: st
 /** Release tooling supplies resolved resources; startup only authenticates their plain public facts. */
 export function validateProductionReleaseFacts(value: unknown): ProductionReleaseFacts {
   const facts = releaseFacts.parse(value);
+  if (facts.tlsNames && JSON.stringify(facts.tlsNames) !== JSON.stringify(tlsNamesFor(facts.billingProfile, facts.tlsNames[0])))
+    throw new Error("Invalid release TLS names");
   if (facts.stagingNativeAcceptance && !facts.stagingEvidenceRecipient) throw new Error("Staging evidence recipient required");
   if (facts.stagingNativeAcceptance ? !facts.engine || !facts.stagingNativePolicySha256 : facts.stagingNativePolicySha256 !== undefined)
     throw new Error("Staging native resources differ");
@@ -181,6 +190,7 @@ export function withProductionStartupConfig<T extends ProductionReleaseInput>(fa
   const profile = facts.billingProfile;
   return {
     ...facts, bundlePath: productionStartupConfig.bundlePath,
+    tlsNames: [...(facts.tlsNames ?? tlsNamesFor(profile))],
     enginePath: productionStartupConfig.enginePath,
     modelCredentialPath: productionStartupConfig.modelCredentialSource.path,
     providerAddress: productionStartupConfig.providerAddress,

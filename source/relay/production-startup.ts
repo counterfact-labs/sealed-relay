@@ -20,9 +20,12 @@ import { createRelayClock, type RelayClock } from "./clock.ts";
 import { createAttestationTimeSource } from "./attestation-time.ts";
 import { installProductionFailureBoundary, productionProviderLogging, reportProductionStartupFailure } from "./content-boundary.ts";
 import { createProviderFetch } from "./model-request.ts";
+import { generateTlsCredentials } from "./tls.ts";
+import { createTlsIdentity } from "./tls-identity.ts";
+import { createProductionReservations } from "./production-reservations.ts";
 
 export type ProductionConfig = ReturnType<typeof withProductionStartupConfig>;
-type ProductionServer = { close(): unknown };
+type ProductionServer = { close(done?: () => void): unknown };
 export type StartupDependencies = {
   env?: NodeJS.ProcessEnv;
   now?: () => number;
@@ -34,6 +37,8 @@ export type StartupDependencies = {
   createProvider?: (options: ConstructorParameters<typeof Anthropic>[0]) => Anthropic;
   createServer?: (options: ServerOptions) => ProductionServer;
   listen?: (server: ProductionServer, port: number) => Promise<void>;
+  reservations?: Pick<ReturnType<typeof createProductionReservations>, "send">;
+  exit?: (code: number) => void;
 };
 type StartupResource = { checkReady(): void; close(): void | Promise<void> };
 export type StartupComposition<Resource extends StartupResource | undefined> = {
@@ -57,6 +62,7 @@ export function createStartup<Resource extends StartupResource | undefined>(inpu
   let runtime: Runtime | undefined;
   let clock: RelayClock | undefined;
   let resource: Resource | undefined;
+  let tlsIdentity: ReturnType<typeof createTlsIdentity> | undefined;
   let closing: Promise<void> | undefined;
   let cleanup = Promise.resolve();
   const markUnhealthy = () => { unhealthy = true; ready = false; };
@@ -66,6 +72,7 @@ export function createStartup<Resource extends StartupResource | undefined>(inpu
   };
   function dispose() {
     const owned = { server, clock, runtime, resource };
+    tlsIdentity?.close(); tlsIdentity = undefined;
     server = undefined; clock = undefined; runtime = undefined; resource = undefined;
     cleanup = cleanup.then(async () => {
       try {
@@ -82,6 +89,33 @@ export function createStartup<Resource extends StartupResource | undefined>(inpu
     closed = true; ready = false;
     // Each acquisition checks closed and disposes late resources in runStart's catch.
     return closing ??= dispose();
+  }
+  async function retire() {
+    markUnhealthy();
+    const serving = server, active = runtime;
+    server = undefined;
+    // Stop new connections immediately; existing requests retain their billing owners while draining.
+    const stopped = new Promise<void>(resolve => {
+      if (!serving) { resolve(); return; }
+      try { serving.close(resolve); } catch { resolve(); }
+    });
+    async function bounded(work: () => void | Promise<unknown>, ms: number) {
+      let timer: NodeJS.Timeout | undefined;
+      try {
+        return await Promise.race([Promise.resolve().then(work).then(() => true), new Promise<false>(resolve => { timer = setTimeout(() => resolve(false), ms); })]);
+      } catch { return false; }
+      finally { clearTimeout(timer); }
+    }
+    const draining = Promise.resolve().then(() => active?.drain?.());
+    if (!await bounded(() => Promise.all([stopped, draining]), 20_000)) {
+      try { active?.cancelActive?.(); } catch { /* Receipt flushing must still get its own time. */ }
+      // Aborted provider attempts create usage reports asynchronously; let accounting catch up before flushing.
+      await bounded(() => draining, 5000);
+    }
+    // Reserve separate time for receipts even if a provider or connection never finishes.
+    await bounded(() => active?.flushReceipts?.(), 5000);
+    await bounded(close, 5000);
+    (dependencies.exit ?? process.exit)(0);
   }
   async function runStart() {
     try {
@@ -145,6 +179,13 @@ export function createStartup<Resource extends StartupResource | undefined>(inpu
       await runtime.checkPolicy();
       if (closed) throw new Error();
       if (config.stagingNativeAcceptance && !runtime.stagingAcceptance) throw new Error();
+      const tls = generateTlsCredentials({ names: config.tlsNames, now: clock!.now });
+      const reservations = dependencies.reservations ?? createProductionReservations({ evidence: binding => launcher.issueEvidence(binding) });
+      tlsIdentity = createTlsIdentity({ names: config.tlsNames, certificate: tls.cert, workloadPolicy: config.workloadPolicy,
+        now: clock!.now, issueEvidence: binding => launcher.issueEvidence(binding), publish: action => reservations.send(action),
+        retire() { void retire(); } });
+      await tlsIdentity.start();
+      if (closed) throw new Error();
       const health = createHealthHandler({
         now: clock!.now,
         ...(config.stagingEvidenceRecipient ? { staging: { recipient: config.stagingEvidenceRecipient, tokenAudience: config.tokenAudience,
@@ -159,8 +200,9 @@ export function createStartup<Resource extends StartupResource | undefined>(inpu
         },
       });
       server = (dependencies.createServer ?? createRelayServer)({
+        tls,
         now: clock!.now,
-        // Keys and policy are checked before listening; ready then waits only for the listener acknowledgment.
+        // The console has acknowledged this exact leaf before any listener can serve it.
         production: { channelEvidence: binding => launcher.channelEvidence(binding),
           execute: runtime.execute, reportDelivery: runtime.reportDelivery, reportUndelivered: runtime.reportUndelivered,
           workloadPolicy: config.workloadPolicy, now: () => clock!.now() / 1000,
@@ -173,7 +215,12 @@ export function createStartup<Resource extends StartupResource | undefined>(inpu
             if (!isReady()) throw new Error("Confined analysis unavailable");
             return runtime!.analysis!.create(binding);
           } } } : {}) },
-        health: (input, exporter) => isReady() ? health(input, exporter) : Promise.resolve({ version: RELAY_HEALTH_VERSION, ok: false, code: "unavailable" }),
+        health: async (input, exporter) => {
+          const unavailable = { version: RELAY_HEALTH_VERSION, ok: false, code: "unavailable" } as const;
+          if (!isReady() || !tlsIdentity?.ready()) return unavailable;
+          const response = await health(input, exporter);
+          return isReady() && tlsIdentity?.ready() ? response : unavailable;
+        },
       });
       await (dependencies.listen ?? listen)(server, config.port);
       if (closed || unhealthy) throw new Error();

@@ -10,7 +10,6 @@ import { createDevelopmentChannel } from "./development-channel";
 import { createRelayRuntime, handleRequest, type HandleOptions } from "./handle";
 import { readJsonBody, RequestBodyError } from "./read-body";
 import { createRelayChannel, type ProductionChannelOptions } from "./channel.ts";
-import { generateTlsCredentials } from "./tls.ts";
 import { validateWorkloadPolicy } from "../gatekeeper/trust/policy.ts";
 import { createConnectionAdmission } from "./connection-admission.ts";
 import { ANALYSIS_DATA_FRAME_BYTES } from "@counterfact-labs/analysis-core/contracts/relay-analysis";
@@ -46,22 +45,22 @@ function sendAnswer(response: ServerResponse, status: number, answer: RelayAnswe
   send(response, status, JSON.stringify(relayAnswer.parse(answer)), "application/json; charset=utf-8", now);
 }
 
-// The channel hash is derived from the same leaf certificate and key that HTTPS uses.
+// Development attestation hashes the same leaf that HTTPS uses; production attests each socket's exporter.
 export function createRelayServer(options: ServerOptions): Server {
   const maxBytes = options.maxBodyBytes ?? DEFAULT_MAX_BODY_BYTES;
-  let server: Server, channelKeyHash: string;
+  let server: Server, channelKeyHash = "";
   let production: ProductionChannelOptions | undefined;
   const developmentChannels = new WeakMap<TLSSocket, ReturnType<typeof createDevelopmentChannel>>();
   const channels = new WeakMap<TLSSocket, ReturnType<typeof createRelayChannel>>();
   const developmentConnections = new WeakMap<Socket, string>();
   try {
     if (!Number.isSafeInteger(maxBytes) || maxBytes <= 0) throw new Error();
-    if (options.production ? options.tls || options.handle || options.issueAttestation || options.developmentAnalysis : !options.tls || !options.handle || !options.issueAttestation) throw new Error();
+    if (!options.tls || (options.production ? options.handle || options.issueAttestation || options.developmentAnalysis : !options.handle || !options.issueAttestation)) throw new Error();
     if (options.production) production = { ...options.production, workloadPolicy: validateWorkloadPolicy(options.production.workloadPolicy) };
-    const tls = options.production ? generateTlsCredentials() : options.tls!;
+    const tls = options.tls;
     const certificate = new X509Certificate(tls.cert);
     if (!certificate.checkPrivateKey(createPrivateKey(tls.key))) throw new Error();
-    channelKeyHash = createHash("sha256").update(certificate.publicKey.export({ type: "spki", format: "der" })).digest("hex");
+    if (!production) channelKeyHash = createHash("sha256").update(certificate.publicKey.export({ type: "spki", format: "der" })).digest("hex");
     server = createServer({ ...tls, minVersion: options.production ? "TLSv1.3" : "TLSv1.2", maxHeaderSize: 16 * 1024,
       headersTimeout: 10_000, requestTimeout: 30_000 });
   } catch {

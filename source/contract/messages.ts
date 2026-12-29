@@ -4,9 +4,11 @@ import { privateCarrier } from "./private-carrier";
 import { analysisRelease } from "./engine";
 import { executionRequest } from "@counterfact-labs/analysis-core/contracts/execution-request";
 import { PLANNED_INPUT_BYTES } from "@counterfact-labs/analysis-core/requests/planned-limits";
-import { compactJwtPattern, hexChallenge } from "./attestation.ts";
+import { compactJwtPattern, hexChallenge, MAX_ATTESTATION_BYTES, tlsDnsName } from "./attestation.ts";
+export { RELAY_HEALTH_AUDIENCE, RELAY_TLS_EXPORTER_LABEL } from "./relay-binding-constants.ts";
 
 export { PRODUCTION_EVIDENCE_VERSION, RELAY_CHANNEL_AUDIENCE, RELAY_PORT, RELAY_URL, RELAY_HEALTH_PATH, RELAY_HEALTH_URL,
+  TLS_IDENTITY_AUDIENCE,
   GOOGLE_ATTESTATION_ISSUER, MAX_ATTESTATION_BYTES, attestationChallenge, productionEvidence, evidenceBinding,
   googleAttestationClaims, observedAttestationClaims, probeAttestationClaims, attestationClaims } from "./attestation.ts";
 export type { ProductionEvidence, AttestationClaims } from "./attestation.ts";
@@ -62,7 +64,6 @@ export const relayAnswer = z.discriminatedUnion("ok", [
 ]);
 export type RelayAnswer = z.infer<typeof relayAnswer>;
 
-export const RELAY_TLS_EXPORTER_LABEL = "EXPORTER-counterfact-relay-v1";
 export { RELAY_MAX_FRAME_BYTES } from "@counterfact-labs/analysis-core/requests/planned-limits";
 
 export const deliveryConfirmation = z.object({
@@ -129,12 +130,19 @@ export const deliveryReport = z.object({ action: z.literal("delivery"), ...billi
     }) }).strict(),
     z.object({ status: z.enum(["unknown", "failed"]) }).strict(),
   ]) }).strict();
+export const tlsIdentityRecord = z.object({
+  version: z.literal(1), hostname: tlsDnsName,
+  certificate: z.string().max(16 * 1024).regex(/^-----BEGIN CERTIFICATE-----\r?\n(?:[A-Za-z0-9+/=]+\r?\n)+-----END CERTIFICATE-----(?:\r?\n)?$/),
+  token: z.string().max(MAX_ATTESTATION_BYTES).regex(compactJwtPattern),
+}).strict();
+export type TlsIdentityRecord = z.infer<typeof tlsIdentityRecord>;
+export const tlsIdentityAction = tlsIdentityRecord.omit({ version: true }).extend({ action: z.literal("tls-identity") }).strict();
+export type TlsIdentityAction = z.infer<typeof tlsIdentityAction>;
 export const reservationAction = z.discriminatedUnion("action", [reservationCheck, authorizationRequest, usageReport, deliveryReport,
-  disabledProbeProvenanceRequest]);
+  disabledProbeProvenanceRequest, tlsIdentityAction]);
 export type ReservationAction = z.infer<typeof reservationAction>;
 
 export const RELAY_HEALTH_VERSION = 2;
-export const RELAY_HEALTH_AUDIENCE = "counterfact-relay-health";
 export const RELAY_HEALTH_MAX_REQUEST_BYTES = 1024;
 
 /** Billing supplies a fresh random challenge; this route accepts no analysis data. */

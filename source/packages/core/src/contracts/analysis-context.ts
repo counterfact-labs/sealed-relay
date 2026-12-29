@@ -23,10 +23,11 @@ export function analysisContextSchemas<P extends z.ZodType<AgentProposal>>(owner
   const preparationContext = z.strictObject({
     repoKey: z.string().min(1).max(4096).refine(value => !/[\\\0\r\n]/.test(value) && !value.startsWith("/") && !/^[a-zA-Z]:/.test(value)),
     selectedRoot: z.union([z.literal("."), selectionPathSchema]).nullable(), proposal: owners.proposal.optional(),
+    proposalOrigin: z.literal("counterfact.yml").optional(),
     selection: analysisSelectionFileTransportRequestSchema.optional(),
     planning: analysisPlanningSchema.optional(),
     previousAnalysis: previousAnalysisTransport.optional(),
-  }).refine(value => (!value.selection || value.selectedRoot === null) && !(value.selection && value.planning) && !(value.planning && value.previousAnalysis));
+  }).refine(value => (!value.proposalOrigin || !!value.proposal) && (!value.selection || value.selectedRoot === null) && !(value.selection && value.planning) && !(value.planning && value.previousAnalysis));
   const finalFile = z.strictObject({ source: analysisFile, resultPath: selectionPathSchema });
   const finalFiles = z.array(finalFile).refine(values => new Set(values.map(file => file.source.id)).size === values.length
     && new Set(values.map(file => file.resultPath)).size === values.length);

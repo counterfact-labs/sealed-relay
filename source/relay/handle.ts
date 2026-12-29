@@ -49,6 +49,8 @@ export function createRelayRuntime(options: HandleOptions) {
   const attempts = new Map<string, { deadline: number; owner: string; reservationId: string }>();
   const pending = new Map<string, UsageReport | DeliveryReport>();
   const persisting = new Map<string, Promise<ReturnType<typeof deliveryReceipt.parse>>>();
+  const active = new Set<Promise<Prepared>>();
+  const cancellation = new AbortController();
   let recovery: ReturnType<typeof setTimeout> | undefined;
   let stopped = false;
   const interruptedReservations = new Map<string, { state: CallState; providerStarted: boolean }>();
@@ -106,10 +108,16 @@ export function createRelayRuntime(options: HandleOptions) {
     }
     for (const [id, attempt] of attempts) if (attempt.deadline <= now() && !unsettled.has(id)) attempts.delete(id);
   }
+  async function executeTracked(...input: Parameters<typeof execute>): Promise<Prepared> {
+    const work = execute(...input);
+    active.add(work);
+    try { return await work; } finally { active.delete(work); }
+  }
   async function execute(input: unknown, connectionId: string, beforeSend?: () => void, onDispatch?: (attemptId: string) => Promise<never>, signal?: AbortSignal): Promise<Prepared> {
     const rawNonce = input && typeof input === "object" && "nonce" in input ? input.nonce : "";
     const nonce = typeof rawNonce === "string" && rawNonce.length <= 256 ? rawNonce : "";
     const refuse = (code: Extract<RelayAnswer, { ok: false }>["code"]): Prepared => ({ answer: { ok: false, nonce, code } });
+    if (stopped) return refuse("busy");
     let request: RelayRequest;
     try {
       if (Buffer.byteLength(JSON.stringify(input)) > RELAY_MAX_FRAME_BYTES) return refuse("relay_frame_too_large");
@@ -203,7 +211,8 @@ export function createRelayRuntime(options: HandleOptions) {
         state.providerStarted = true;
         if (claim) claim.providerStarted = true;
       };
-      const result = await runAttempt(request, call, authorization, settings, options, now, clock.capture(), beforeProviderSend, onDispatch && (() => onDispatch(authorization.attemptId)), signal);
+      const attemptSignal = signal ? AbortSignal.any([signal, cancellation.signal]) : cancellation.signal;
+      const result = await runAttempt(request, call, authorization, settings, options, now, clock.capture(), beforeProviderSend, onDispatch && (() => onDispatch(authorization.attemptId)), attemptSignal);
       try { await persist(result.report); } catch { return refuse("reservation"); }
       try {
         if (result.report.usage.kind === "actual") await options.usageSink?.({ reservationId: request.reservationId, route: call.route,
@@ -244,10 +253,12 @@ export function createRelayRuntime(options: HandleOptions) {
     if (prior) return persist(prior);
     return persist({ action: "delivery", actionId: randomUUID(), ...state.request, attemptId: identity.attemptId, delivery: { status } });
   }
-  return { execute, reportDelivery, reportUndelivered, async checkPolicy() {
+  function close() { stopped = true; if (recovery) clearTimeout(recovery); }
+  return { execute: executeTracked, reportDelivery, reportUndelivered, async checkPolicy() {
     if (!options.reservations || !options.countInputTokens) throw new Error("Reservation runtime unavailable");
     validateBundlePolicy(options.registry, options.bundleVersion);
-  }, flushReceipts, close() { stopped = true; if (recovery) clearTimeout(recovery); } };
+  }, flushReceipts, async drain() { close(); await Promise.allSettled([...active]); },
+    cancelActive() { close(); cancellation.abort(); }, close };
 }
 const runtimes = new WeakMap<HandleOptions, ReturnType<typeof createRelayRuntime>>();
 export async function handleRequest(input: unknown, options: HandleOptions, connectionId = "development"): Promise<RelayAnswer> {

@@ -1,115 +1,131 @@
-# Relay 1.1.4 public verification preparation
+# Relay 1.1.7 public verification preparation
+
+Relay 1.1.6 ran in production from December 28 to December 29, 2026. Its verification
+inputs are not published because its customer verifier disabled TLS certificate
+validation. Relay 1.1.7 replaced it on December 29, 2026 at 00:27 UTC. Relay 1.1.5
+was built but never deployed. Neither version has a release directory here.
 
 ## Local image reproduction
 
-Two independent complete builds from a clean snapshot of this unchanged public
-tree reproduced the target image
-`sha256:854eb1d13e247ed17ec6ac9e39a4faa6ed17a16f0b57a99f04dad293779bccc1`.
-Only the seven reproducer-owned path slots were supplied, through
-`--local-paths`; no source file was restored or edited. Both context hashes were
-`bb13296beddbd6d8a28091331f1496944b873b0ffa1683098a87c58bc08ff52f`. Both OCI archive hashes also matched the retained archive, although
-archive hash equality is not the image identity check. Both rebuilt customer
-verifier bundles hashed to `ee801e83a0ad62588ae825b30e9891e81ed917c616e3d6565a75b234719586ca`, equal to the published
-`tools/customer-verify.mjs` and `releases/v1.1.4/customer-verify.mjs`. The
-[reproduction receipt](releases/v1.1.4/reproduction-result.json) records both
-OCI manifest digests, payload hashes, context hashes, and customer verifier hashes.
-The two-image command took 51 seconds locally with the exact retained native
-compiler at its fixed root and a new writable `DOCKER_CONFIG` containing no
-registry credentials. A local image rebuild does not authenticate a running endpoint.
+Two independent complete builds from a clean public snapshot reproduced
+`sha256:a7599dbe0f04efc5eb1571d2ffde88cd64053a6a14e8d39077a733c656b22fed`.
+Only the seven reproducer-owned path slots were supplied through `--local-paths`;
+no source file was restored or edited. Both context hashes were
+`58dae6a34d4c4ff5442bc8aefd3c53c0b6c85445346179f389f210d2772a4528`.
+Both OCI archives also matched the retained archive at SHA-256
+`c4e1f5162c68fb3ccd58587fe922a150d3b09961d39e0944954d3e078c4f0233`.
+Archive equality is additional evidence; the OCI manifest digest identifies the image.
 
-## Inputs and checks
+Both rebuilt customer verifier bundles hashed to
+`96a6e2031b5d39a6ca3b98c9bce9c911b767a7ac5818eba14c5c9506e9ce8025`,
+equal to `tools/customer-verify.mjs` and `releases/v1.1.7/customer-verify.mjs`.
+The [reproduction receipt](releases/v1.1.7/reproduction-result.json) records both
+manifest digests, all nine payload hashes, context hashes, and verifier hashes.
+The run used the retained compiler at its fixed root and a new writable Docker
+configuration with no registry credentials. A rebuild does not authenticate a
+running endpoint.
 
-The current source and build owners come from `export-v11.sh` run at upstream commit
-`e1eec08de6f82ee828e43a8c1a56731fd479e068`. The export performed its own locked dependency install, test run and
-two standalone runtime rebuilds, which matched the upstream runtime byte for byte.
-Every `source/` file, the licenses and notices, and the customer verifier equal
-that export. In `tools/`, the exported `reproduce.mjs` was byte-identical to the
-1.1.2 original export, so the reviewed 1.1.2 `--local-paths` follow-up is kept; the
-1.1.2 compiler and path tools and their tests remain. The export's
-`tools/source-closure.json` audit is not published, matching 1.1.2;
-`tools/build-owners.json` and `SHA256SUMS` describe the current published closure.
-Earlier `releases/` directories are unchanged.
+## Source and input provenance
 
-The exact sealed bundle, signed encrypted engine, canonical encrypted credential
-file, singleton trust JSON, and customer verifier are in `releases/v1.1.4/`.
-[INPUTS.md](releases/v1.1.4/INPUTS.md) maps every metadata group to retained
-source files and lists all nine payload hashes. The local handoff also contains a
-field-by-field value-to-source table, including all base layers and configuration pins.
+Runtime source R is `d6d2116794f793b870bbf2d9fcf105e8743bebe0`.
+Engine source P is `b70e63280debae0659344551afce1be3f634700b`; the signed engine
+identifies relay 1.1.7 and relay core 0.9.2. Bundle version is `2026-12-28.1`.
 
-In a clean snapshot of this tree, all 322 `SHA256SUMS` entries pass. The source
-reproduction suite passes all 11 tests, and the path provisioning and compiler
-hashing tests pass all 4. The runtime-only command reports both runtime bundles
-matching `relay-1.1.4`, and the two-image command above succeeded.
+`export-v11.sh` at R performed its locked dependency install, 11 reproduction tests,
+and two independent runtime rebuilds matching upstream byte for byte. The first
+attempt rolled back its final tree swap at a sandbox mount; the unchanged exporter
+then completed in a temporary destination without those mounts. Published
+`source/`, licenses and notices equal that completed export. Its runtime closure
+contains 210 first-party inputs, its build closure contains 70, and the combined
+source set including explicit roots contains 255 files.
 
-The added diff lines, complete added or changed files, and the decoded encrypted
-credential were scanned with the exported credential-detection owner. No
-credential matches or private operator paths remained. No source redaction was
-needed: the staging hostname redacted in 1.1.2 is absent at this commit.
+The maintained verifier is taken from P. Its source SHA-256 is
+`7888e5b918d8b9f2717dab5ee0dfbc772555f93ee10eda2f637a5c7a3e3b26b3`.
+P and R have identical verifier source; P's maintained bundle builder produces the
+same 12,044 bytes as R's export and both independent public-snapshot rebuilds.
+It pins the attested TLS certificate as its CA with `rejectUnauthorized: true`
+and checks the exact health socket leaf. The bundle contains no zod or runtime
+code generation.
 
-## Upstream tests for the runtime source
+The reviewed 1.1.2 `--local-paths` follow-up remains in `tools/reproduce.mjs`;
+the unmodified export still lacks that follow-up. The existing compiler/path tools
+and tests remain. The customer bundler's upstream comment now describes retained
+license notices. The export's `tools/source-closure.json` audit remains unpublished;
+`tools/build-owners.json` and `SHA256SUMS` describe the published build inputs.
+Earlier release directories and their scanning waivers are unchanged.
 
-The export publishes the runtime import closure only, so `source/` contains no
-test files, as in 1.1.2. The tests for the runtime behavior added in this update
-live upstream at commit `e1eec08de6f82ee828e43a8c1a56731fd479e068`, where each
-module below is byte-identical to its copy in `source/`. The native harnesses
-(`relay/native/engine-control-harness.c`, `engine-resource-control-harness.c`, and
-`engine-resources.test.c.txt`) include the `.c` files directly. These tests were
-not rerun in this repository.
+[INPUTS.md](releases/v1.1.7/INPUTS.md) maps every metadata group to retained files.
+The mapping regenerates the published 1.1.4 image metadata byte for byte. For both
+releases, all 31 compressed OCI layers and decompressed diff IDs authenticate to
+their descriptors/config; all nine payload layers match their recorded hashes.
+The 22 base diff IDs also equal the pinned public base image's config.
 
-- `transport/private-carrier.ts` (`sealPrivateCarrier`, `openPrivateCarrier`):
-  `transport/private-carrier.test.ts`. "private carriers use fresh hybrid
-  encryption bound to the reviewed recipient and exact challenge" checks the
-  round trip and refuses a changed `bindingSha256`, a changed `recipientSha256`, a
-  modified ciphertext, a zeroed tag, and a binding with a different nonce set.
-  "recipient pins reject private, noncanonical, weak and mismatched public keys"
-  refuses a wrong recipient key. "private carriers require a full GCM tag and
-  nonempty authenticated ciphertext" refuses truncated tags and empty ciphertext,
-  and "maximum staging tokens and escaped report bytes fit in one authenticated
-  carrier" checks the size limit. The envelope schema has
-  `contract/private-carrier.test.ts`.
-- `relay/native/engine-spawner.c`: `relay/native/engine-spawner.test.ts` ("the
-  fixed control wire refuses malformed packets and extra descriptors") and
-  `relay/native/engine-resources.test.ts` ("the native spawner gates exec on
-  placement, reuses only reaped slots and contains a child loss").
-- `relay/native/engine-resources.c`: `relay/native/engine-resources.test.ts`,
-  including "staging resource observations reject malformed counters and count
-  newline-separated slot members", "staging snapshot failures and out-of-policy
-  slots leave the native spawner and siblings usable", and "staging placement
-  contains a dead child while live-child and resource-integrity failures remain
-  fatal".
-- `relay/staging-native-acceptance.ts`: `relay/staging-native-acceptance.test.ts`,
-  including "the fixed schedule refuses single-slot and changed policy inputs
-  before any spawn", "malformed hardened-child observations close all created
-  children and cannot produce a report", and "a failed native controller snapshot
-  closes the child before returning a fixed refusal".
-- `packages/core/src/conventions/content-secrets.ts`:
-  `packages/core/src/conventions/content-secrets.test.ts`, including "environment
-  reference placeholders require uppercase names", "a whole GitHub Actions context
-  reference is a placeholder and an expression with a literal is not", and
-  "finding collection handles unordered matches, duplicate kinds and line
-  boundaries".
-- `transport/sts.ts`: `transport/sts.test.ts`, including "only HTTP 400 or 403
-  with the exact expected condition refusal counts", "curl returns only the status
-  and classification, dropping access tokens and response text", and "OIDC
-  authentication refuses HTTP success without a valid credential and suppresses
-  all private errors".
+## Checks
 
-Each behavior named in the review has an upstream test; none was found missing.
+The source reproduction tests pass 11/11; path and compiler tests pass 4/4;
+Claude review guard tests pass 181/181. The runtime-only command rebuilds both
+runtime bundles matching `relay-1.1.7`. The export's two builds and the separate
+two-image check above also pass.
+
+The clean public inventory contains 339 `SHA256SUMS` entries. Complete added or
+changed files, added diff lines, and the decoded credential ciphertext are scanned
+with the exported credential-detection owner, with zero findings and no private
+operator paths. No source redaction was needed.
+
+The new verifier's pinned Semgrep 1.179.0 scan uses all six workflow configs:
+203 applicable rules, one target, zero findings and zero errors. The whole-tree
+workflow scan ran 506 applicable rules on 333 targets: one raw finding, the existing
+1.1.0 TLS finding; the unchanged historical waiver accepts it, leaving zero
+unwaived findings. The scan reported 17 warnings: 12 timeouts in historical
+1.1.1–1.1.4 bundles and five partial-parse warnings in existing TypeScript/C files.
+Seven files exceeded Semgrep's default 1 MB limit. These coverage limits do not
+affect the separate complete scan of the new 12,044-byte verifier.
+No Semgrep or CodeQL waiver is added for 1.1.7; existing release waivers remain unchanged.
+CodeQL is unavailable locally, so `js/disabling-certificate-validation` and
+`js/bad-code-sanitization` were not run. No CodeQL result is claimed.
+
+## Upstream runtime and verifier tests
+
+The export contains the runtime/build import closure, so upstream tests are
+referenced here instead of adding them to `source/`. Focused tests run in a private
+archive of exact R with a locked install and the core/setup packages built.
+All the corresponding test source files are identical at P and R. The run covers
+the 13 files named in PR #15's review fix as well as 1.1.7's TLS runtime and verifier
+changes: 37 files, 1,004 tests, 1,003 passing, zero failures, one skipped because
+IPv6 loopback is unavailable.
+
+- Cost caps, proposal roles/context, settings, public reports and CLI output:
+  `packages/core/src/llm/cost.test.ts`, `packages/core/src/stages/estimate.test.ts`,
+  `packages/core/src/contracts/{agent-proposal,analysis-context,public-report}.test.ts`,
+  `packages/core/src/settings.test.ts`, `adapters/{settings,analysis-results}.test.ts`,
+  `cli/{relay-check,ci-end-to-end,json-output,incomplete-analysis}.test.ts`, and
+  `contract/relay-start-settings.test.ts` (the PR #15 set).
+- TLS bindings, schemas, hostnames, and release compatibility:
+  `contract/{health-binding-value,relay-binding-constants,tls-identity-binding-value,cli-version,messages}.test.ts`,
+  `gatekeeper/{attestation-error,channel-exporter,relay-tls,connection,console,attestation}.test.ts`,
+  and `gatekeeper/trust/cloud-destination.test.ts`. These cover SAN/SPKI binding,
+  wrong leaf/hostname/TLS policy rejection before source transfer, malformed identity
+  records, readonly `tlsNames`, and attestation compatibility.
+- TLS publication and runtime: `relay/{production-config,tls,tls-identity,production-startup.tls,runtime,channel,server}.test.ts`.
+  These cover publication before listen, refresh/backoff and health margin,
+  seven-day retirement with connection draining, cancellation and receipt flushing,
+  and channel/health handling.
+- Maintained and bundled verifier:
+  `scripts/relay/public/customer-verify{,.tls,-environment,-cli}.test.ts` and
+  `scripts/relay/public/customer-verifier-bundle.test.ts`. These cover unpublished
+  certificates, the exact leaf even with the same key/hostname, invalid or expired
+  TLS records, image mismatch, wrong digest, trust/environment/CLI checks, explicit
+  staging tunnels, and bundle size/no-zod/no-code-generation/TLS-validation assertions.
 
 ## Public reproduction and publication gaps
 
-The exact native compiler distribution has no published tarball. Its pins equal
-the 1.1.2 pins, which were rebuilt from a dated public Ubuntu snapshot; that
-rebuild was not repeated for this update. The compiler must run at its fixed loader
-path. Seven operator path fields remain `null` in published metadata;
-[REPRODUCE.md](REPRODUCE.md) documents external path provisioning.
+Compiler pins equal 1.1.2's confirmed Ubuntu snapshot reconstruction; that compiler
+reconstruction was not repeated here. The retained compiler must run at its fixed
+embedded interpreter root. Seven operator paths remain `null` in public metadata;
+[REPRODUCE.md](REPRODUCE.md) explains external path provisioning.
 
-No source tag, public source commit for this update, or immutable metadata URL
-was created. No published CLI version matching the singleton policy is asserted.
-No live endpoint verification was attempted; the retained endpoint receipt names
-D without supplying fresh attestation evidence. A customer still needs the
-[connection-bound attestation check](VERIFY.md).
-
-The [CLI proposal](releases/v1.1.4/VERIFY-PROPOSAL.md) describes a future
-`counterfact relay verify` command and verified digest JSON output. No CLI feature
-is implemented by this release preparation.
+No tag or immutable metadata URL is created by this preparation. No published CLI
+trust match or fresh endpoint attestation is asserted. The retained endpoint
+receipt names D but does not authenticate a current connection; customers still
+need the [connection-bound check](VERIFY.md). The [CLI proposal](releases/v1.1.7/VERIFY-PROPOSAL.md)
+adds no CLI feature in this publication.

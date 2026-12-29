@@ -1,4 +1,4 @@
-import { cloudDestination } from "./release";
+import { cloudDestination } from "./cloud-destination.ts";
 
 // These identities stay fixed when another release is staged.
 export const oldRelayIdentity = Object.freeze({

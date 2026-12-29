@@ -1,15 +1,19 @@
 import { z } from "zod";
 import { allowsRuntimeOverrides, checkRuntimeEnvironment } from "./runtime-environment.ts";
+import { REVIEWED_RELAY_HOSTNAMES } from "./relay-hostnames.ts";
+export { TLS_IDENTITY_AUDIENCE } from "./relay-binding-constants.ts";
 
 // Identity contracts stay independent of analysis requests so probes cannot load private rules.
 export const compactJwtPattern = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
 export const hexChallenge = z.string().length(64).regex(/^[0-9a-f]+$/);
+export const tlsDnsName = z.string().max(253).regex(/^(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/)
+  .refine(value => value === value.trim());
 
 export const PRODUCTION_EVIDENCE_VERSION = 1;
 export const RELAY_CHANNEL_AUDIENCE = "https://relay.counterfactlabs.com";
 // Passthrough forwarding keeps the non-root workload's listener port unchanged.
 export const RELAY_PORT = 8443;
-export const RELAY_URL = `${RELAY_CHANNEL_AUDIENCE}:${RELAY_PORT}`;
+export const RELAY_URL = `https://${REVIEWED_RELAY_HOSTNAMES.primary}:${RELAY_PORT}`;
 export const RELAY_HEALTH_PATH = "/health";
 export const RELAY_HEALTH_URL = `${RELAY_URL}${RELAY_HEALTH_PATH}`;
 export const GOOGLE_ATTESTATION_ISSUER = "https://confidentialcomputing.googleapis.com";

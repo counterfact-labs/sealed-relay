@@ -8,12 +8,13 @@ import { hash } from "./schema";
 import { nativeAssetInventory, engineImagePayloadPaths, productionImagePayloadPaths, version2ImagePayloadPaths, productionStartupConfig } from "../../relay/production-config";
 import { kmsKeyVersionName } from "../../transport/kms";
 import { runtimeIdentities } from "../../contract/runtime-environment";
+import { cloudDestination } from "./cloud-destination.ts";
 
 export { hash } from "./schema";
+export { cloudDestination } from "./cloud-destination.ts";
 export const reviewedReference = z.object({ path: z.string().min(1).max(4096).regex(/^[^\r\n\0]+$/), sha256: hash }).strict();
 export const digest = z.string().regex(/^sha256:[0-9a-f]{64}$/);
 export const captureImageComposition = z.literal("per-call-capture");
-export const cloudDestination = Object.freeze({ project: "hosted-web-504419", region: "us-central1" } as const);
 export const rehearsalDestination = Object.freeze({ project: "counterfactlabs-relay-test",
   projectNumber: "36123173099", organization: "931529706853" } as const);
 export const rehearsalProject = rehearsalDestination.project;

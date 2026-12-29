@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "relayVersion": "relay-1.1.4",
-  "runtimeSha256": "b7df4a2d0cd0f895da506168e1be211610461aacd5438a43d87c287e7aff5f36",
-  "childSha256": "d41671e0c25237e6fcca216bb409cd1cea7baaa2bdbaab626b02d730f809014a",
+  "relayVersion": "relay-1.1.7",
+  "runtimeSha256": "b772b7cc46140e8023c68099f8de7350eed42310dcd6fa1f870bcefdc388825f",
+  "childSha256": "d074f173c391cecd085b020fd7681ada10404c1f72690fcad4e213e6bd950414",
   "nodeVersion": "24.21.0",
   "npmVersion": "11.19.0",
   "esbuildVersion": "0.28.2",
@@ -10,11 +10,11 @@
     "config": {
       "schemaVersion": 1,
       "releaseId": "relay-r1",
-      "sourceCommit": "e1eec08de6f82ee828e43a8c1a56731fd479e068",
-      "sourceEpoch": 1797937565,
-      "relayVersion": "relay-1.1.4",
-      "bundleVersion": "2026-12-22.1",
-      "bundleSha256": "f2eda6511313bb47f3f07f4f649ab3da7d977d89e8c4397b6ff83aa533574a95",
+      "sourceCommit": "d6d2116794f793b870bbf2d9fcf105e8743bebe0",
+      "sourceEpoch": 1798484570,
+      "relayVersion": "relay-1.1.7",
+      "bundleVersion": "2026-12-28.1",
+      "bundleSha256": "e9a84932acfa7bb1ddbca92f0b8a323a4f09bf612749f6e3603b7beee98919e7",
       "signingKeySha256": "470601058e910027392fca337233926b6ec38311472307b44c78c5b21d5dfc9c",
       "workloadTrust": {
         "path": null,
@@ -26,11 +26,11 @@
       },
       "cloudConfig": {
         "path": null,
-        "sha256": "079f55980ce0c6cae445f36b4c30fa922db0a16ec0f0747638ed5db71f83ce63"
+        "sha256": "3f5fd12f577a4386d8765338905aeed00bbb4feffcc6e1ba756f459d5914dff0"
       },
       "startup": {
         "path": null,
-        "sha256": "0922ac6adfa8771f8a9f2f3654b80666f5cf750f4e6d8570a63ea98b256670a5"
+        "sha256": "6a6b11607a2d0dc06aa30a448c84b3e4d02573b60c1bc8e2a766e1725160cb4c"
       },
       "credential": {
         "path": null,
@@ -44,7 +44,7 @@
         "publicKeySha256": "47caa7c1d5184e83548e604e4d74e20ffa3d4682031abfe826267a96e15f7fda",
         "toolVersion": "v2.4.1"
       },
-      "lockSha256": "9b65fec3614e3b1c600d7373215939ebe046067251277cb4eb4f9628b4eb53df",
+      "lockSha256": "7c323b011a32da1b9c7520d8dfddb71c6de4b10860c88da9e2358f462bc0a297",
       "recipeSha256": "ff28158184666f80a22e40e0423dac3e84fd0cd8919e62d31127eba38032e9f8",
       "ignoreSha256": "590889d8ca31084bb2b70533d40caaebe1ead1b8e89eea243d79eaa86a339cb1",
       "baseImage": "gcr.io/distroless/nodejs24-debian13@sha256:c23cc7262662efd642cd9c9d61783d10f600321f7bafdd37c8a82365ffaa2aa6",
@@ -82,12 +82,12 @@
         "abi": 2,
         "protocol": 2,
         "spawnerContract": 2,
-        "engineVersion": "relay-1.1.4",
-        "coreVersion": "0.9.0",
-        "logicCommit": "e76ca2301099eaeef7fc7dbb49401712ea9fe03c",
-        "programSha256": "a052c7e96712b66fc5248af407aa046d423b304f9c4fa32460f5de492afc8b39",
-        "closureSha256": "2deebab1effdd29618525d99d7bc96cd9bfad42f05f77d864aba75375a519aa0",
-        "artifactSha256": "69e1ff2a29374da04b27d6c3634e01fc61dc08f051191bf6bf7e82061c273b8d",
+        "engineVersion": "relay-1.1.7",
+        "coreVersion": "0.9.2",
+        "logicCommit": "b70e63280debae0659344551afce1be3f634700b",
+        "programSha256": "b623508ba1c64f15a526a3f6a856972797008095d8e8189762d4766e0baa8138",
+        "closureSha256": "28289c5e5439cc9bafe99f25e1ab74c74b2972681ce828f2526c3d2f4a8e1082",
+        "artifactSha256": "6bdf0f2c5eb58988f23d6b62f03349ecadd120d646730587303c216b2d161718",
         "keyPolicy": {
           "wrappingKey": "projects/hosted-web-504419/locations/us-central1/keyRings/relay-ring/cryptoKeys/relay-bundle",
           "workloadPolicySha256": "9b7bc4d628becd14959770d1f7c0f8916a94c631abc05b6ae6cea6e9c19c6381",
@@ -121,21 +121,21 @@
       "sha256:a453cb0814292ab7ea525b677ec71b122c2b479060a61e5250f2a2e8a39fb490"
     ],
     "payloadSha256": {
-      "app/runtime.mjs": "b7df4a2d0cd0f895da506168e1be211610461aacd5438a43d87c287e7aff5f36",
+      "app/runtime.mjs": "b772b7cc46140e8023c68099f8de7350eed42310dcd6fa1f870bcefdc388825f",
       "app/release.pub": "a613ceeda4217fe8525954b5bfa02bfe9d3972c08fe2c613e52bf9446f66d244",
-      "opt/counterfact/bundle/sealed.json": "f2eda6511313bb47f3f07f4f649ab3da7d977d89e8c4397b6ff83aa533574a95",
+      "opt/counterfact/bundle/sealed.json": "e9a84932acfa7bb1ddbca92f0b8a323a4f09bf612749f6e3603b7beee98919e7",
       "opt/counterfact/relay/model-credential.enc": "7acd84061d5c1cf37b17b957fa1c419d4fe789896d8768c13d30a9aee5c6abc6",
       "app/lock-root": "781cb3785cfa893d268ec4fbdda243e57bd95b7afdce98a47a89589ad5dcfa4f",
-      "opt/counterfact/bundle/engine-sealed.json": "ff647c7b70851fc52155fa760e708561fd690183d430e8153c2fefb580b5c66c",
-      "nodejs/engine-bootstrap.mjs": "d41671e0c25237e6fcca216bb409cd1cea7baaa2bdbaab626b02d730f809014a",
+      "opt/counterfact/bundle/engine-sealed.json": "b1cf0f3ad952cdb24fb75932801e62b1af7a0cd0a724de263a09f64d70a3328c",
+      "nodejs/engine-bootstrap.mjs": "d074f173c391cecd085b020fd7681ada10404c1f72690fcad4e213e6bd950414",
       "nodejs/engine-channel.node": "65e7c986870753ddb405f154c4f0cf094f6a55250f8f4fac2ddecdb7d5389830",
       "app/engine-resources.json": "6f7217b1e2a0076f070acfe792a0b27ff2b5eab2b84fbed6f38706660e2ae31e"
     },
     "modelCredentialSha256": "2b0da70f26fc4a706656806aa47a7338b55ca35a5a6b97b1cbbe4bfb3f08e4bf",
-    "contextSha256": "bb13296beddbd6d8a28091331f1496944b873b0ffa1683098a87c58bc08ff52f",
-    "digest": "sha256:854eb1d13e247ed17ec6ac9e39a4faa6ed17a16f0b57a99f04dad293779bccc1",
+    "contextSha256": "58dae6a34d4c4ff5442bc8aefd3c53c0b6c85445346179f389f210d2772a4528",
+    "digest": "sha256:a7599dbe0f04efc5eb1571d2ffde88cd64053a6a14e8d39077a733c656b22fed",
     "publicKey": "-----BEGIN PUBLIC KEY-----\nMCowBQYDK2VwAyEAbBab1PYdmBKXxCvoJ47toJhQvxPevo9nlZnb0zbDWoc=\n-----END PUBLIC KEY-----\n"
   },
-  "sourceCommit": "e1eec08de6f82ee828e43a8c1a56731fd479e068",
-  "sourceEpoch": 1797937565
+  "sourceCommit": "d6d2116794f793b870bbf2d9fcf105e8743bebe0",
+  "sourceEpoch": 1798484570
 }
